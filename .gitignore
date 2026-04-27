@@ -1,0 +1,10 @@
+.superpowers/
+local.properties
+*.jks
+*.keystore
+.gradle/
+build/
+captures/
+.idea/
+*.iml
+
