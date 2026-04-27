@@ -1,0 +1,556 @@
+package li.imvanessa.ohmycloset.ui
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import li.imvanessa.ohmycloset.domain.Garment
+import li.imvanessa.ohmycloset.domain.SystemTags
+
+private enum class ClosetTab(
+    val label: String,
+    val iconLabel: String
+) {
+    Home("首页", "衣"),
+    Add("录入", "+"),
+    Recommend("推荐", "搭")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ClosetScaffold(
+    state: ClosetUiState,
+    onAddSample: () -> Unit,
+    onCategoryFilter: (String?) -> Unit,
+    onFavoriteOnly: (Boolean) -> Unit,
+    onToggleSelection: (Long) -> Unit,
+    onToggleFavorite: (Garment) -> Unit,
+    onDeleteSelected: () -> Unit,
+    onClearError: () -> Unit
+) {
+    var selectedTab by rememberSaveable { mutableStateOf(ClosetTab.Home) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Oh My Closet")
+                        Text(
+                            text = if (state.isBusy) "处理中..." else "本地衣橱 M1",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                ClosetTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = { Text(tab.iconLabel) },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
+        }
+    ) { contentPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding)
+        ) {
+            if (state.isBusy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            state.errorMessage?.let { message ->
+                ErrorBanner(
+                    message = message,
+                    onClearError = onClearError
+                )
+            }
+
+            when (selectedTab) {
+                ClosetTab.Home -> HomeScreen(
+                    state = state,
+                    onCategoryFilter = onCategoryFilter,
+                    onFavoriteOnly = onFavoriteOnly,
+                    onToggleSelection = onToggleSelection,
+                    onToggleFavorite = onToggleFavorite,
+                    onDeleteSelected = onDeleteSelected
+                )
+
+                ClosetTab.Add -> AddScreen(
+                    isBusy = state.isBusy,
+                    onAddSample = onAddSample
+                )
+
+                ClosetTab.Recommend -> RecommendScreen()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(
+    message: String,
+    onClearError: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            TextButton(onClick = onClearError) {
+                Text("清除")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    state: ClosetUiState,
+    onCategoryFilter: (String?) -> Unit,
+    onFavoriteOnly: (Boolean) -> Unit,
+    onToggleSelection: (Long) -> Unit,
+    onToggleFavorite: (Garment) -> Unit,
+    onDeleteSelected: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(4.dp))
+        StatsOverview(state = state)
+        FilterSection(
+            state = state,
+            onCategoryFilter = onCategoryFilter,
+            onFavoriteOnly = onFavoriteOnly
+        )
+        SelectionActions(
+            selectedCount = state.selectedIds.size,
+            isBusy = state.isBusy,
+            onDeleteSelected = onDeleteSelected
+        )
+        GarmentGrid(
+            state = state,
+            onToggleSelection = onToggleSelection,
+            onToggleFavorite = onToggleFavorite,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun StatsOverview(state: ClosetUiState) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricTile(
+                label = "衣物",
+                value = state.stats.garmentCount.toString(),
+                modifier = Modifier.weight(1f)
+            )
+            MetricTile(
+                label = "收藏",
+                value = state.stats.favoriteCount.toString(),
+                modifier = Modifier.weight(1f)
+            )
+            MetricTile(
+                label = "已选",
+                value = state.selectedIds.size.toString(),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = state.stats.organizationSuggestion,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(8.dp),
+        tonalElevation = 1.dp,
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSection(
+    state: ClosetUiState,
+    onCategoryFilter: (String?) -> Unit,
+    onFavoriteOnly: (Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "筛选",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = state.categoryFilter == null,
+                onClick = { onCategoryFilter(null) },
+                label = { Text("全部") }
+            )
+            SystemTags.categories.forEach { category ->
+                FilterChip(
+                    selected = state.categoryFilter == category,
+                    onClick = { onCategoryFilter(category) },
+                    label = {
+                        Text("$category ${state.stats.categoryCounts.getOrDefault(category, 0)}")
+                    }
+                )
+            }
+            FilterChip(
+                selected = state.favoriteOnly,
+                onClick = { onFavoriteOnly(!state.favoriteOnly) },
+                label = { Text("只看收藏") }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionActions(
+    selectedCount: Int,
+    isBusy: Boolean,
+    onDeleteSelected: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "当前可见 ${selectedCount} 件已选",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        Button(
+            onClick = onDeleteSelected,
+            enabled = selectedCount > 0 && !isBusy,
+            modifier = Modifier.testTag("delete-selected")
+        ) {
+            Text("删除已选")
+        }
+    }
+}
+
+@Composable
+private fun GarmentGrid(
+    state: ClosetUiState,
+    onToggleSelection: (Long) -> Unit,
+    onToggleFavorite: (Garment) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val garments = state.visibleGarments
+
+    if (garments.isEmpty()) {
+        EmptyGarmentState(modifier = modifier)
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 156.dp),
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(bottom = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(
+            items = garments,
+            key = { it.id }
+        ) { garment ->
+            GarmentCard(
+                garment = garment,
+                selected = garment.id in state.selectedIds,
+                isBusy = state.isBusy,
+                onToggleSelection = onToggleSelection,
+                onToggleFavorite = onToggleFavorite
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyGarmentState(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "还没有符合条件的衣物。去录入页添加一件样衣。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.secondary
+        )
+    }
+}
+
+@Composable
+private fun GarmentCard(
+    garment: Garment,
+    selected: Boolean,
+    isBusy: Boolean,
+    onToggleSelection: (Long) -> Unit,
+    onToggleFavorite: (Garment) -> Unit
+) {
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .testTag("garment-card")
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+            .clickable { onToggleSelection(garment.id) }
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GarmentImagePreview(garment = garment)
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = garment.category,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selected) {
+                    Text(
+                        text = "已选",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            TagLine("颜色", garment.colors)
+            TagLine("季节", garment.seasons)
+            Text(
+                text = "场合 ${garment.scenes.joinToString().ifBlank { "未标注" }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            OutlinedButton(
+                onClick = { onToggleFavorite(garment) },
+                enabled = !isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("favorite-action")
+            ) {
+                Text(if (garment.isFavorite) "取消收藏" else "收藏")
+            }
+        }
+    }
+}
+
+@Composable
+private fun GarmentImagePreview(garment: Garment) {
+    val bitmap = remember(garment.imagePath) {
+        BitmapFactory.decodeFile(garment.imagePath)?.asImageBitmap()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = "${garment.category} image",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = garment.category,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.secondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun TagLine(
+    label: String,
+    values: Set<String>
+) {
+    Text(
+        text = "$label ${values.joinToString().ifBlank { "未标注" }}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.secondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun AddScreen(
+    isBusy: Boolean,
+    onAddSample: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "录入衣物",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "M1 先提供样衣创建，用于验证本地存储、图片写入和衣橱列表刷新。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        Button(
+            onClick = onAddSample,
+            enabled = !isBusy,
+            modifier = Modifier.testTag("add-sample")
+        ) {
+            Text(if (isBusy) "添加中..." else "添加样衣")
+        }
+    }
+}
+
+@Composable
+private fun RecommendScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "推荐",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "搭配推荐会在后续里程碑接入。当前版本先沉淀衣物、筛选和收藏数据。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.secondary
+        )
+    }
+}
