@@ -19,4 +19,18 @@ class GarmentImageStorageTest {
         storage.delete(path)
         assertFalse(java.io.File(path).exists())
     }
+
+    @Test
+    fun deleteIgnoresPathsOutsideGarmentDirectory() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val storage = FileGarmentImageStorage(context)
+        val outside = java.io.File(context.filesDir, "outside.txt").apply {
+            writeText("keep")
+        }
+
+        storage.delete(outside.absolutePath)
+
+        assertTrue(outside.exists())
+        outside.delete()
+    }
 }

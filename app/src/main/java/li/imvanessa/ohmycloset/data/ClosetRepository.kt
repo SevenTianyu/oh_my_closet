@@ -34,13 +34,8 @@ class RoomClosetRepository(
     }
 
     override suspend fun deleteGarments(ids: Set<Long>) {
-        val garments = dao.getGarmentsByIds(ids.toList())
-        garments.forEach { garment ->
-            imageStorage.delete(garment.imagePath)
-            dao.deleteOutfitsContaining(garment.id)
-            dao.deleteWearLogsContaining(garment.id)
-        }
-        dao.deleteGarments(ids.toList())
+        val garments = dao.deleteGarmentRecords(ids.toList())
+        garments.forEach { garment -> imageStorage.delete(garment.imagePath) }
     }
 }
 

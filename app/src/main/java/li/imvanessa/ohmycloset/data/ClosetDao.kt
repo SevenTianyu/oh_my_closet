@@ -4,36 +4,48 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface ClosetDao {
+abstract class ClosetDao {
     @Query("SELECT * FROM garments ORDER BY createdAt DESC")
-    fun observeGarments(): Flow<List<GarmentEntity>>
+    abstract fun observeGarments(): Flow<List<GarmentEntity>>
 
     @Query("SELECT * FROM garments WHERE id IN (:ids)")
-    suspend fun getGarmentsByIds(ids: List<Long>): List<GarmentEntity>
+    abstract suspend fun getGarmentsByIds(ids: List<Long>): List<GarmentEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertGarment(entity: GarmentEntity): Long
+    abstract suspend fun insertGarment(entity: GarmentEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertOutfit(entity: OutfitEntity): Long
+    abstract suspend fun insertOutfit(entity: OutfitEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertWearLog(entity: WearLogEntity): Long
+    abstract suspend fun insertWearLog(entity: WearLogEntity): Long
 
     @Query("SELECT * FROM outfits ORDER BY id ASC")
-    suspend fun getOutfits(): List<OutfitEntity>
+    abstract suspend fun getOutfits(): List<OutfitEntity>
 
     @Query("SELECT * FROM wear_logs ORDER BY id ASC")
-    suspend fun getWearLogs(): List<WearLogEntity>
+    abstract suspend fun getWearLogs(): List<WearLogEntity>
 
     @Query("UPDATE garments SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun updateFavorite(id: Long, isFavorite: Boolean, updatedAt: Long)
+    abstract suspend fun updateFavorite(id: Long, isFavorite: Boolean, updatedAt: Long)
 
     @Query("DELETE FROM garments WHERE id IN (:ids)")
-    suspend fun deleteGarments(ids: List<Long>)
+    abstract suspend fun deleteGarments(ids: List<Long>)
+
+    @Transaction
+    open suspend fun deleteGarmentRecords(ids: List<Long>): List<GarmentEntity> {
+        val garments = getGarmentsByIds(ids)
+        garments.forEach { garment ->
+            deleteOutfitsContaining(garment.id)
+            deleteWearLogsContaining(garment.id)
+        }
+        deleteGarments(ids)
+        return garments
+    }
 
     @Query(
         """
@@ -44,7 +56,7 @@ interface ClosetDao {
             OR garmentIds LIKE '%|' || CAST(:garmentId AS TEXT)
         """
     )
-    suspend fun deleteOutfitsContaining(garmentId: Long)
+    abstract suspend fun deleteOutfitsContaining(garmentId: Long)
 
     @Query(
         """
@@ -55,5 +67,5 @@ interface ClosetDao {
             OR garmentIds LIKE '%|' || CAST(:garmentId AS TEXT)
         """
     )
-    suspend fun deleteWearLogsContaining(garmentId: Long)
+    abstract suspend fun deleteWearLogsContaining(garmentId: Long)
 }

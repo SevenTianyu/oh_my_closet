@@ -15,6 +15,7 @@ class FileGarmentImageStorage(
     context: Context
 ) : GarmentImageStorage {
     private val directory = File(context.filesDir, "garments").apply { mkdirs() }
+    private val canonicalDirectory = directory.canonicalFile
 
     override fun saveBitmap(bitmap: Bitmap): String {
         val file = File(directory, "${UUID.randomUUID()}.png")
@@ -25,6 +26,9 @@ class FileGarmentImageStorage(
     }
 
     override fun delete(path: String) {
-        File(path).delete()
+        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return
+        if (file.isFile && file.toPath().startsWith(canonicalDirectory.toPath())) {
+            file.delete()
+        }
     }
 }

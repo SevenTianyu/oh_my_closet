@@ -83,8 +83,34 @@ class ClosetDaoTest {
         )
     }
 
-    private fun entity(category: String, favorite: Boolean) = GarmentEntity(
-        imagePath = "/tmp/sample.png",
+    @Test
+    fun deleteGarmentRecordsDeletesRelatedRowsAndReturnsDeletedGarments() = runBlocking {
+        val dao = database.closetDao()
+        val firstId = dao.insertGarment(
+            entity(category = "Top", favorite = false, imagePath = "/tmp/first.png")
+        )
+        val secondId = dao.insertGarment(
+            entity(category = "Bottom", favorite = false, imagePath = "/tmp/second.png")
+        )
+        dao.insertOutfit(outfit(garmentIds = "$firstId|$secondId"))
+        dao.insertOutfit(outfit(garmentIds = "$secondId"))
+        dao.insertWearLog(wearLog(garmentIds = "$firstId"))
+        dao.insertWearLog(wearLog(garmentIds = "$secondId"))
+
+        val deleted = dao.deleteGarmentRecords(listOf(firstId))
+
+        assertEquals(listOf("/tmp/first.png"), deleted.map { it.imagePath })
+        assertEquals(listOf(secondId), dao.observeGarments().first().map { it.id })
+        assertEquals(listOf("$secondId"), dao.getOutfits().map { it.garmentIds })
+        assertEquals(listOf("$secondId"), dao.getWearLogs().map { it.garmentIds })
+    }
+
+    private fun entity(
+        category: String,
+        favorite: Boolean,
+        imagePath: String = "/tmp/sample.png"
+    ) = GarmentEntity(
+        imagePath = imagePath,
         category = category,
         colors = "White",
         seasons = "Spring",
