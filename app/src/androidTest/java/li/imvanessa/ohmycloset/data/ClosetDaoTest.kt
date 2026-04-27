@@ -51,10 +51,16 @@ class ClosetDaoTest {
         dao.insertOutfit(outfit(garmentIds = "2|1|3"))
         dao.insertOutfit(outfit(garmentIds = "2|1"))
         dao.insertOutfit(outfit(garmentIds = "10"))
+        dao.insertOutfit(outfit(garmentIds = "10|2"))
+        dao.insertOutfit(outfit(garmentIds = "2|10|3"))
+        dao.insertOutfit(outfit(garmentIds = "2|10"))
 
         dao.deleteOutfitsContaining(garmentId = 1L)
 
-        assertEquals(listOf("10"), dao.getOutfits().map { it.garmentIds })
+        assertEquals(
+            listOf("10", "10|2", "2|10|3", "2|10"),
+            dao.getOutfits().map { it.garmentIds }
+        )
     }
 
     @Test
@@ -65,10 +71,16 @@ class ClosetDaoTest {
         dao.insertWearLog(wearLog(garmentIds = "2|1|3"))
         dao.insertWearLog(wearLog(garmentIds = "2|1"))
         dao.insertWearLog(wearLog(garmentIds = "10"))
+        dao.insertWearLog(wearLog(garmentIds = "10|2"))
+        dao.insertWearLog(wearLog(garmentIds = "2|10|3"))
+        dao.insertWearLog(wearLog(garmentIds = "2|10"))
 
         dao.deleteWearLogsContaining(garmentId = 1L)
 
-        assertEquals(listOf("10"), dao.getWearLogs().map { it.garmentIds })
+        assertEquals(
+            listOf("10", "10|2", "2|10|3", "2|10"),
+            dao.getWearLogs().map { it.garmentIds }
+        )
     }
 
     private fun entity(category: String, favorite: Boolean) = GarmentEntity(
