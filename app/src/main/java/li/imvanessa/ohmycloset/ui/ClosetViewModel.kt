@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.CancellationException
@@ -40,16 +41,17 @@ class ClosetViewModel(
     private val favoriteOnly = MutableStateFlow(false)
     private val isBusy = MutableStateFlow(false)
     private val errorMessage = MutableStateFlow<String?>(null)
+    private val latestGarments = MutableStateFlow(emptyList<Garment>())
+    private val garments =
+        repository.observeGarments().onEach { garments ->
+            latestGarments.value = garments
+            constrainSelectionToCurrentVisibility()
+        }
 
     val uiState: StateFlow<ClosetUiState> =
         combine(
-            combine(repository.observeGarments(), selectedIds, categoryFilter, favoriteOnly) { garments, selected, category, favorites ->
-                val visibleIds = garments
-                    .filter { garment ->
-                        (category == null || garment.category == category) &&
-                            (!favorites || garment.isFavorite)
-                    }
-                    .mapTo(mutableSetOf()) { it.id }
+            combine(garments, selectedIds, categoryFilter, favoriteOnly) { garments, selected, category, favorites ->
+                val visibleIds = visibleIds(garments, category, favorites)
 
                 ClosetUiState(
                     garments = garments,
@@ -87,18 +89,21 @@ class ClosetViewModel(
 
     fun setCategoryFilter(category: String?) {
         categoryFilter.value = category
+        constrainSelectionToCurrentVisibility()
     }
 
     fun setFavoriteOnly(value: Boolean) {
         favoriteOnly.value = value
+        constrainSelectionToCurrentVisibility()
     }
 
     fun toggleSelection(id: Long) {
-        selectedIds.value = if (id in selectedIds.value) {
+        val nextSelectedIds = if (id in selectedIds.value) {
             selectedIds.value - id
         } else {
             selectedIds.value + id
         }
+        selectedIds.value = nextSelectedIds.intersect(currentVisibleIds())
     }
 
     fun toggleFavorite(garment: Garment) {
@@ -108,7 +113,7 @@ class ClosetViewModel(
     }
 
     fun deleteSelected() {
-        val idsToDelete = uiState.value.selectedIds
+        val idsToDelete = selectedIds.value.intersect(currentVisibleIds())
         if (idsToDelete.isEmpty()) return
 
         runRepositoryAction("Could not delete selected garments") {
@@ -120,6 +125,25 @@ class ClosetViewModel(
     fun clearError() {
         errorMessage.value = null
     }
+
+    private fun constrainSelectionToCurrentVisibility() {
+        selectedIds.value = selectedIds.value.intersect(currentVisibleIds())
+    }
+
+    private fun currentVisibleIds(): Set<Long> =
+        visibleIds(latestGarments.value, categoryFilter.value, favoriteOnly.value)
+
+    private fun visibleIds(
+        garments: List<Garment>,
+        category: String?,
+        favoritesOnly: Boolean
+    ): Set<Long> =
+        garments
+            .filter { garment ->
+                (category == null || garment.category == category) &&
+                    (!favoritesOnly || garment.isFavorite)
+            }
+            .mapTo(mutableSetOf()) { it.id }
 
     private fun runRepositoryAction(
         failureMessage: String,

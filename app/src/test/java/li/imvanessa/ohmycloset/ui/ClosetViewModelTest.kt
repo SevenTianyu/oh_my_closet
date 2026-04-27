@@ -46,6 +46,7 @@ class ClosetViewModelTest {
         )
         val viewModel = ClosetViewModel(repository)
         collectUiState(viewModel)
+        advanceUntilIdle()
 
         viewModel.toggleSelection(1L)
         viewModel.toggleSelection(2L)
@@ -54,6 +55,30 @@ class ClosetViewModelTest {
 
         assertEquals(setOf(1L), viewModel.uiState.value.selectedIds)
 
+        viewModel.deleteSelected()
+        advanceUntilIdle()
+
+        assertEquals(listOf(setOf(1L)), repository.deletedIds)
+    }
+
+    @Test
+    fun deleteSelectedUsesSynchronousFilterStateWhenUiStateHasNotAdvanced() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(
+            garments = listOf(
+                garment(id = 1L, category = "Top"),
+                garment(id = 2L, category = "Shoes")
+            )
+        )
+        val viewModel = ClosetViewModel(repository)
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.toggleSelection(1L)
+        viewModel.toggleSelection(2L)
+        advanceUntilIdle()
+        assertEquals(setOf(1L, 2L), viewModel.uiState.value.selectedIds)
+
+        viewModel.setCategoryFilter("Top")
         viewModel.deleteSelected()
         advanceUntilIdle()
 
