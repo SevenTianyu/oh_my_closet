@@ -18,4 +18,11 @@ class TagCodecTest {
     fun trimsAndDropsBlankTags() {
         assertEquals(setOf("Blue", "White"), TagCodec.decode(" Blue | | White "))
     }
+
+    @Test
+    fun roundTripsTagsContainingDelimiter() {
+        val tags = setOf("work|travel")
+
+        assertEquals(tags, TagCodec.decode(TagCodec.encode(tags)))
+    }
 }
