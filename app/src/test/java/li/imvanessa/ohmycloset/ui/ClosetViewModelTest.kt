@@ -102,6 +102,23 @@ class ClosetViewModelTest {
         assertNotNull(viewModel.uiState.value.errorMessage)
     }
 
+    @Test
+    fun sampleImagePathFailurePopulatesErrorMessageAndClearsBusyState() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(garments = emptyList())
+        val viewModel = ClosetViewModel(repository)
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.addSampleGarment {
+            throw IllegalStateException("disk full")
+        }
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isBusy)
+        assertEquals("Could not add sample garment: disk full", viewModel.uiState.value.errorMessage)
+        assertEquals(emptyList<GarmentDraft>(), repository.addedDrafts)
+    }
+
     private fun TestScope.collectUiState(viewModel: ClosetViewModel) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -115,12 +132,14 @@ class ClosetViewModelTest {
         private val deleteFailure: Throwable? = null
     ) : ClosetRepository {
         private val garmentFlow = MutableStateFlow(garments)
+        val addedDrafts = mutableListOf<GarmentDraft>()
         val deletedIds = mutableListOf<Set<Long>>()
 
         override fun observeGarments(): Flow<List<Garment>> = garmentFlow
 
         override suspend fun addGarment(draft: GarmentDraft): Long {
             addFailure?.let { throw it }
+            addedDrafts += draft
             return 99L
         }
 

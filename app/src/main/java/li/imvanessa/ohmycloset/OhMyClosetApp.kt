@@ -23,8 +23,9 @@ fun OhMyClosetApp() {
     ClosetScaffold(
         state = state,
         onAddSample = {
-            val imagePath = imageStorage.saveBitmap(SampleGarmentImage.create())
-            viewModel.addSampleGarment(imagePath)
+            viewModel.addSampleGarment {
+                imageStorage.saveBitmap(SampleGarmentImage.create())
+            }
         },
         onCategoryFilter = viewModel::setCategoryFilter,
         onFavoriteOnly = viewModel::setFavoriteOnly,
