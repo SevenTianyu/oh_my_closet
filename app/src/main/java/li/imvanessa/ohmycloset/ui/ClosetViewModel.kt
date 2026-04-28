@@ -67,24 +67,13 @@ class ClosetViewModel(
             state.copy(isBusy = busy, errorMessage = error)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClosetUiState())
 
-    fun addSampleGarment(createImagePath: () -> String) {
-        runRepositoryAction("Could not add sample garment") {
+    fun addGarment(
+        draft: GarmentDraft,
+        createImagePath: () -> String
+    ) {
+        runRepositoryAction("Could not add garment") {
             val imagePath = createImagePath()
-            repository.addGarment(
-                GarmentDraft(
-                    imagePath = imagePath,
-                    category = "Top",
-                    colors = setOf("White"),
-                    seasons = setOf("Spring"),
-                    formality = "Medium",
-                    styles = setOf("Clean"),
-                    scenes = setOf("Commute"),
-                    material = "Cotton",
-                    customTags = emptySet(),
-                    isFavorite = false,
-                    note = "Sample garment"
-                )
-            )
+            repository.addGarment(draft.copy(imagePath = imagePath))
         }
     }
 

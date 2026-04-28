@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import li.imvanessa.ohmycloset.domain.Garment
+import li.imvanessa.ohmycloset.domain.GarmentDraft
 import li.imvanessa.ohmycloset.domain.SystemTags
 
 private enum class ClosetTab(
@@ -68,7 +71,7 @@ private enum class ClosetTab(
 @Composable
 fun ClosetScaffold(
     state: ClosetUiState,
-    onAddSample: () -> Unit,
+    onAddGarment: (GarmentDraft) -> Unit,
     onCategoryFilter: (String?) -> Unit,
     onFavoriteOnly: (Boolean) -> Unit,
     onToggleSelection: (Long) -> Unit,
@@ -134,7 +137,7 @@ fun ClosetScaffold(
 
                 ClosetTab.Add -> AddScreen(
                     isBusy = state.isBusy,
-                    onAddSample = onAddSample
+                    onAddGarment = onAddGarment
                 )
 
                 ClosetTab.Recommend -> RecommendScreen()
@@ -438,6 +441,13 @@ private fun GarmentCard(
             TagLine("颜色", garment.colors)
             TagLine("季节", garment.seasons)
             Text(
+                text = "正式度 ${garment.formality}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
                 text = "场合 ${garment.scenes.joinToString().ifBlank { "未标注" }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary,
@@ -503,14 +513,21 @@ private fun TagLine(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddScreen(
     isBusy: Boolean,
-    onAddSample: () -> Unit
+    onAddGarment: (GarmentDraft) -> Unit
 ) {
+    var selectedCategory by rememberSaveable { mutableStateOf("Top") }
+    var selectedColor by rememberSaveable { mutableStateOf("White") }
+    var selectedSeason by rememberSaveable { mutableStateOf("Spring") }
+    var selectedFormality by rememberSaveable { mutableStateOf("Medium") }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -520,16 +537,91 @@ private fun AddScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "M1 先提供样衣创建，用于验证本地存储、图片写入和衣橱列表刷新。",
+            text = "M1 先使用本地生成的样衣图片占位，同时记录你选择的基础标签。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary
         )
+        MetadataChoiceSection(
+            title = "类别",
+            options = SystemTags.categories,
+            selectedOption = selectedCategory,
+            enabled = !isBusy,
+            onOptionSelected = { selectedCategory = it }
+        )
+        MetadataChoiceSection(
+            title = "颜色",
+            options = SystemTags.colors,
+            selectedOption = selectedColor,
+            enabled = !isBusy,
+            onOptionSelected = { selectedColor = it }
+        )
+        MetadataChoiceSection(
+            title = "季节",
+            options = SystemTags.seasons,
+            selectedOption = selectedSeason,
+            enabled = !isBusy,
+            onOptionSelected = { selectedSeason = it }
+        )
+        MetadataChoiceSection(
+            title = "正式度",
+            options = SystemTags.formalities,
+            selectedOption = selectedFormality,
+            enabled = !isBusy,
+            onOptionSelected = { selectedFormality = it }
+        )
         Button(
-            onClick = onAddSample,
+            onClick = {
+                onAddGarment(
+                    GarmentDraft(
+                        imagePath = "",
+                        category = selectedCategory,
+                        colors = setOf(selectedColor),
+                        seasons = setOf(selectedSeason),
+                        formality = selectedFormality,
+                        styles = setOf("Clean"),
+                        scenes = setOf("Commute"),
+                        material = "Cotton",
+                        customTags = emptySet(),
+                        isFavorite = false,
+                        note = "Sample garment"
+                    )
+                )
+            },
             enabled = !isBusy,
             modifier = Modifier.testTag("add-sample")
         ) {
-            Text(if (isBusy) "添加中..." else "添加样衣")
+            Text(if (isBusy) "添加中..." else "添加衣物")
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MetadataChoiceSection(
+    title: String,
+    options: List<String>,
+    selectedOption: String,
+    enabled: Boolean,
+    onOptionSelected: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { option ->
+                FilterChip(
+                    selected = selectedOption == option,
+                    onClick = { onOptionSelected(option) },
+                    enabled = enabled,
+                    label = { Text(option) }
+                )
+            }
         }
     }
 }

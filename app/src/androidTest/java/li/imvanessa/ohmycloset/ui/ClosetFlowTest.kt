@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import li.imvanessa.ohmycloset.MainActivity
@@ -33,17 +34,22 @@ class ClosetFlowTest {
     @Test
     fun addFavoriteSelectAndDeleteSampleGarment() {
         composeRule.onNodeWithText("录入").performClick()
+        composeRule.onNodeWithText("Bottom").performClick()
+        composeRule.onNodeWithText("Black").performClick()
+        composeRule.onNodeWithText("Winter").performScrollTo().performClick()
+        composeRule.onNodeWithText("High").performScrollTo().performClick()
         composeRule.onNodeWithTag("add-sample").performClick()
 
         composeRule.onNodeWithText("首页").performClick()
 
-        composeRule.waitUntilTextExists("Top")
+        composeRule.waitUntilTextExists("Bottom")
         composeRule.onNodeWithText("衣物").assertIsDisplayed()
         composeRule.onNodeWithText("筛选").assertIsDisplayed()
-        composeRule.onNodeWithText("Top").assertIsDisplayed()
-        composeRule.onNodeWithText("Top 1").assertIsDisplayed()
-        composeRule.onNodeWithText("颜色 White").assertIsDisplayed()
-        composeRule.onNodeWithText("季节 Spring").assertIsDisplayed()
+        composeRule.onNodeWithText("Bottom").assertIsDisplayed()
+        composeRule.onNodeWithText("Bottom 1").assertIsDisplayed()
+        composeRule.onNodeWithText("颜色 Black").assertIsDisplayed()
+        composeRule.onNodeWithText("季节 Winter").assertIsDisplayed()
+        composeRule.onNodeWithText("正式度 High").assertIsDisplayed()
         composeRule.onNodeWithText("场合 Commute").assertIsDisplayed()
 
         composeRule.onAllNodesWithTag("favorite-action")
@@ -63,7 +69,7 @@ class ClosetFlowTest {
         composeRule.waitUntilTextExists("还没有符合条件的衣物。去录入页添加一件样衣。")
         composeRule.onNodeWithText("衣物").assertIsDisplayed()
         composeRule.onNodeWithText("筛选").assertIsDisplayed()
-        composeRule.onNodeWithText("Top 0").assertIsDisplayed()
+        composeRule.onNodeWithText("Bottom 0").assertIsDisplayed()
     }
 }
 

@@ -22,8 +22,8 @@ fun OhMyClosetApp() {
 
     ClosetScaffold(
         state = state,
-        onAddSample = {
-            viewModel.addSampleGarment {
+        onAddGarment = { draft ->
+            viewModel.addGarment(draft) {
                 imageStorage.saveBitmap(SampleGarmentImage.create())
             }
         },

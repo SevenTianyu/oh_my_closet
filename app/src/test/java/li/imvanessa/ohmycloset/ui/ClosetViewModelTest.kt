@@ -103,20 +103,69 @@ class ClosetViewModelTest {
     }
 
     @Test
-    fun sampleImagePathFailurePopulatesErrorMessageAndClearsBusyState() = runTest(dispatcher) {
+    fun addGarmentImagePathFailurePopulatesErrorMessageAndClearsBusyState() = runTest(dispatcher) {
         val repository = FakeClosetRepository(garments = emptyList())
         val viewModel = ClosetViewModel(repository)
         collectUiState(viewModel)
         advanceUntilIdle()
 
-        viewModel.addSampleGarment {
+        viewModel.addGarment(
+            draft = GarmentDraft(
+                imagePath = "",
+                category = "Top",
+                colors = setOf("White"),
+                seasons = setOf("Spring"),
+                formality = "Medium",
+                styles = setOf("Clean"),
+                scenes = setOf("Commute"),
+                material = "Cotton",
+                customTags = emptySet(),
+                isFavorite = false,
+                note = "Sample garment"
+            )
+        ) {
             throw IllegalStateException("disk full")
         }
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isBusy)
-        assertEquals("Could not add sample garment: disk full", viewModel.uiState.value.errorMessage)
+        assertEquals("Could not add garment: disk full", viewModel.uiState.value.errorMessage)
         assertEquals(emptyList<GarmentDraft>(), repository.addedDrafts)
+    }
+
+    @Test
+    fun addGarmentUsesProvidedMetadataInRepositoryDraft() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(garments = emptyList())
+        val viewModel = ClosetViewModel(repository)
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.addGarment(
+            draft = GarmentDraft(
+                imagePath = "",
+                category = "Bottom",
+                colors = setOf("Black"),
+                seasons = setOf("Winter"),
+                formality = "Formal",
+                styles = setOf("Clean"),
+                scenes = setOf("Commute"),
+                material = "Cotton",
+                customTags = emptySet(),
+                isFavorite = false,
+                note = "Sample garment"
+            )
+        ) {
+            "/local/generated-bottom.png"
+        }
+        advanceUntilIdle()
+
+        assertEquals(1, repository.addedDrafts.size)
+        val addedDraft = repository.addedDrafts.single()
+        assertEquals("/local/generated-bottom.png", addedDraft.imagePath)
+        assertEquals("Bottom", addedDraft.category)
+        assertEquals(setOf("Black"), addedDraft.colors)
+        assertEquals(setOf("Winter"), addedDraft.seasons)
+        assertEquals("Formal", addedDraft.formality)
     }
 
     private fun TestScope.collectUiState(viewModel: ClosetViewModel) {
