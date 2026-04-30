@@ -67,9 +67,13 @@ class ClosetViewModel(
             state.copy(isBusy = busy, errorMessage = error)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClosetUiState())
 
-    fun addGarment(draft: GarmentDraft) {
+    fun addGarment(
+        draft: GarmentDraft,
+        onSaved: () -> Unit = {}
+    ) {
         runRepositoryAction("保存衣物失败") {
             repository.addGarment(draft)
+            onSaved()
         }
     }
 

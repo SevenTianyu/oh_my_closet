@@ -64,10 +64,11 @@ class ClosetFlowTest {
                 OhMyClosetTheme {
                     ClosetScaffold(
                         state = state,
-                        onAddGarment = { draft ->
+                        onAddGarment = { draft, onSaved ->
                             updateState(
                                 garments = state.garments + draft.toGarment(nextId++)
                             )
+                            onSaved()
                         },
                         onCategoryFilter = { category -> updateState(categoryFilter = category) },
                         onFavoriteOnly = { favoriteOnly -> updateState(favoriteOnly = favoriteOnly) },

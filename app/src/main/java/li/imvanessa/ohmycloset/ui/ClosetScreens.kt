@@ -44,20 +44,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import li.imvanessa.ohmycloset.domain.Garment
 import li.imvanessa.ohmycloset.domain.GarmentDraft
 import li.imvanessa.ohmycloset.domain.SystemTags
@@ -76,11 +83,11 @@ private enum class ClosetTab(
 @Composable
 fun ClosetScaffold(
     state: ClosetUiState,
-    onAddGarment: (GarmentDraft) -> Unit,
+    onAddGarment: (GarmentDraft, () -> Unit) -> Unit,
     onCreateCameraImageTarget: () -> CameraImageTarget = {
         error("未配置拍照入口")
     },
-    onCopyGalleryImage: (Uri) -> String = {
+    onCopyGalleryImage: suspend (Uri) -> String = {
         error("未配置相册导入入口")
     },
     onDiscardImage: (String) -> Unit = {},
@@ -514,9 +521,7 @@ private fun GarmentCard(
 
 @Composable
 private fun GarmentImagePreview(garment: Garment) {
-    val bitmap = remember(garment.imagePath) {
-        BitmapFactory.decodeFile(garment.imagePath)?.asImageBitmap()
-    }
+    val bitmap by rememberDownsampledImage(garment.imagePath)
 
     Box(
         modifier = Modifier
@@ -526,9 +531,10 @@ private fun GarmentImagePreview(garment: Garment) {
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
+        val previewBitmap = bitmap
+        if (previewBitmap != null) {
             Image(
-                bitmap = bitmap,
+                bitmap = previewBitmap,
                 contentDescription = "${garment.category} image",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -561,9 +567,9 @@ private fun TagLine(
 @Composable
 private fun AddScreen(
     isBusy: Boolean,
-    onAddGarment: (GarmentDraft) -> Unit,
+    onAddGarment: (GarmentDraft, () -> Unit) -> Unit,
     onCreateCameraImageTarget: () -> CameraImageTarget,
-    onCopyGalleryImage: (Uri) -> String,
+    onCopyGalleryImage: suspend (Uri) -> String,
     onDiscardImage: (String) -> Unit,
     initialSelectedImagePath: String? = null
 ) {
@@ -573,32 +579,61 @@ private fun AddScreen(
     var selectedFormality by rememberSaveable { mutableStateOf(SystemTags.formalities.first()) }
     var selectedImagePath by rememberSaveable { mutableStateOf(initialSelectedImagePath) }
     var mediaError by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingCameraTarget by remember { mutableStateOf<CameraImageTarget?>(null) }
+    var mediaBusy by rememberSaveable { mutableStateOf(false) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val mediaScope = rememberCoroutineScope()
+    val isMediaBusy = isBusy || mediaBusy
+
+    fun discardImage(path: String?) {
+        path?.let { runCatching { onDiscardImage(it) } }
+    }
+
+    fun clearPendingCameraTarget() {
+        pendingCameraUriString = null
+        pendingCameraPath = null
+    }
+
+    fun replaceSelectedImage(path: String) {
+        val previousPath = selectedImagePath
+        selectedImagePath = path
+        mediaError = null
+        if (previousPath != null && previousPath != path) {
+            discardImage(previousPath)
+        }
+    }
+
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { captured ->
-        val target = pendingCameraTarget
-        if (captured && target != null) {
-            selectedImagePath = target.path
+        val targetUriString = pendingCameraUriString
+        val targetPath = pendingCameraPath
+        if (captured && targetUriString != null && targetPath != null) {
+            replaceSelectedImage(targetPath)
             mediaError = null
         } else {
-            target?.let { onDiscardImage(it.path) }
+            discardImage(targetPath)
         }
-        pendingCameraTarget = null
+        clearPendingCameraTarget()
     }
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            runCatching { onCopyGalleryImage(uri) }
-                .onSuccess { path ->
-                    selectedImagePath = path
-                    mediaError = null
-                }
-                .onFailure { error ->
+            mediaScope.launch {
+                mediaBusy = true
+                mediaError = null
+                try {
+                    replaceSelectedImage(onCopyGalleryImage(uri))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
                     mediaError = error.message?.takeIf { it.isNotBlank() }
                         ?: "无法读取选择的照片"
+                } finally {
+                    mediaBusy = false
                 }
+            }
         }
     }
 
@@ -621,7 +656,7 @@ private fun AddScreen(
         )
         ImageSourceSection(
             selectedImagePath = selectedImagePath,
-            isBusy = isBusy,
+            isBusy = isMediaBusy,
             mediaError = mediaError,
             onTakePhoto = takePhoto@{
                 val target = runCatching { onCreateCameraImageTarget() }
@@ -630,11 +665,12 @@ private fun AddScreen(
                             ?: "无法创建拍照文件"
                         return@takePhoto
                     }
-                pendingCameraTarget = target
+                pendingCameraUriString = target.uri.toString()
+                pendingCameraPath = target.path
                 runCatching { cameraLauncher.launch(target.uri) }
                     .onFailure { error ->
-                        pendingCameraTarget = null
-                        onDiscardImage(target.path)
+                        clearPendingCameraTarget()
+                        discardImage(target.path)
                         mediaError = error.message?.takeIf { it.isNotBlank() }
                             ?: "无法打开相机"
                     }
@@ -654,28 +690,28 @@ private fun AddScreen(
             title = "类别",
             options = SystemTags.categories,
             selectedOption = selectedCategory,
-            enabled = !isBusy,
+            enabled = !isMediaBusy,
             onOptionSelected = { selectedCategory = it }
         )
         MetadataChoiceSection(
             title = "颜色",
             options = SystemTags.colors,
             selectedOption = selectedColor,
-            enabled = !isBusy,
+            enabled = !isMediaBusy,
             onOptionSelected = { selectedColor = it }
         )
         MetadataChoiceSection(
             title = "季节",
             options = SystemTags.seasons,
             selectedOption = selectedSeason,
-            enabled = !isBusy,
+            enabled = !isMediaBusy,
             onOptionSelected = { selectedSeason = it }
         )
         MetadataChoiceSection(
             title = "正式度",
             options = SystemTags.formalities,
             selectedOption = selectedFormality,
-            enabled = !isBusy,
+            enabled = !isMediaBusy,
             onOptionSelected = { selectedFormality = it }
         )
         Button(
@@ -695,11 +731,12 @@ private fun AddScreen(
                         isFavorite = false,
                         note = "手动录入"
                     )
-                )
-                selectedImagePath = null
-                mediaError = null
+                ) {
+                    selectedImagePath = null
+                    mediaError = null
+                }
             },
-            enabled = !isBusy && selectedImagePath != null,
+            enabled = !isMediaBusy && selectedImagePath != null,
             modifier = Modifier.testTag("save-garment")
         ) {
             Text(if (isBusy) "保存中..." else "保存衣物")
@@ -735,6 +772,10 @@ private fun ImageSourceSection(
 
         SelectedImageStatus(selectedImagePath = selectedImagePath)
 
+        if (isBusy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
         mediaError?.let { message ->
             Text(
                 text = message,
@@ -747,9 +788,7 @@ private fun ImageSourceSection(
 
 @Composable
 private fun SelectedImageStatus(selectedImagePath: String?) {
-    val bitmap = remember(selectedImagePath) {
-        selectedImagePath?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() }
-    }
+    val bitmap by rememberDownsampledImage(selectedImagePath)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -762,9 +801,10 @@ private fun SelectedImageStatus(selectedImagePath: String?) {
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
+            val previewBitmap = bitmap
             when {
-                bitmap != null -> Image(
-                    bitmap = bitmap,
+                previewBitmap != null -> Image(
+                    bitmap = previewBitmap,
                     contentDescription = "已选择照片",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -784,6 +824,52 @@ private fun SelectedImageStatus(selectedImagePath: String?) {
             }
         }
     }
+}
+
+@Composable
+private fun rememberDownsampledImage(
+    imagePath: String?,
+    maxDimension: Int = 720
+): State<ImageBitmap?> =
+    produceState<ImageBitmap?>(initialValue = null, imagePath, maxDimension) {
+        value = null
+        if (imagePath != null) {
+            value = withContext(Dispatchers.IO) {
+                decodeDownsampledImage(imagePath, maxDimension)
+            }
+        }
+    }
+
+private fun decodeDownsampledImage(
+    imagePath: String,
+    maxDimension: Int
+): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    BitmapFactory.decodeFile(imagePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        return null
+    }
+
+    return BitmapFactory.decodeFile(
+        imagePath,
+        BitmapFactory.Options().apply {
+            inSampleSize = imageSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        }
+    )?.asImageBitmap()
+}
+
+private fun imageSampleSize(
+    width: Int,
+    height: Int,
+    maxDimension: Int
+): Int {
+    var sampleSize = 1
+    while (width / sampleSize > maxDimension || height / sampleSize > maxDimension) {
+        sampleSize *= 2
+    }
+    return sampleSize
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -19,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -135,6 +136,45 @@ class ClosetViewModelTest {
     }
 
     @Test
+    fun addGarmentCallsOnSavedAfterRepositorySuccess() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(garments = emptyList())
+        val viewModel = ClosetViewModel(repository)
+        var saved = false
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.addGarment(
+            draft = garmentDraft(imagePath = "/local/camera.png"),
+            onSaved = { saved = true }
+        )
+        advanceUntilIdle()
+
+        assertEquals("/local/camera.png", repository.addedDrafts.single().imagePath)
+        assertTrue(saved)
+    }
+
+    @Test
+    fun addGarmentDoesNotCallOnSavedWhenRepositoryFails() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(
+            garments = emptyList(),
+            addFailure = IllegalStateException("database unavailable")
+        )
+        val viewModel = ClosetViewModel(repository)
+        var saved = false
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.addGarment(
+            draft = garmentDraft(imagePath = "/local/camera.png"),
+            onSaved = { saved = true }
+        )
+        advanceUntilIdle()
+
+        assertEquals(emptyList<GarmentDraft>(), repository.addedDrafts)
+        assertFalse(saved)
+    }
+
+    @Test
     fun addGarmentStoresProvidedLocalImagePath() = runTest(dispatcher) {
         val repository = FakeClosetRepository(garments = emptyList())
         val viewModel = ClosetViewModel(repository)
@@ -248,5 +288,20 @@ class ClosetViewModelTest {
             note = null,
             createdAt = id,
             updatedAt = id
+        )
+
+    private fun garmentDraft(imagePath: String): GarmentDraft =
+        GarmentDraft(
+            imagePath = imagePath,
+            category = "上衣",
+            colors = setOf("白色"),
+            seasons = setOf("春季"),
+            formality = "日常",
+            styles = setOf("简洁"),
+            scenes = setOf("通勤"),
+            material = "棉",
+            customTags = emptySet(),
+            isFavorite = false,
+            note = "手动录入"
         )
 }
