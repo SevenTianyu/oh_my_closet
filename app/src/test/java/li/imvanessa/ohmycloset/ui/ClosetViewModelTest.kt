@@ -40,8 +40,8 @@ class ClosetViewModelTest {
     fun deleteSelectedDoesNotDeleteSelectionHiddenByCategoryFilter() = runTest(dispatcher) {
         val repository = FakeClosetRepository(
             garments = listOf(
-                garment(id = 1L, category = "Top"),
-                garment(id = 2L, category = "Shoes")
+                garment(id = 1L, category = "上衣"),
+                garment(id = 2L, category = "鞋履")
             )
         )
         val viewModel = ClosetViewModel(repository)
@@ -50,7 +50,7 @@ class ClosetViewModelTest {
 
         viewModel.toggleSelection(1L)
         viewModel.toggleSelection(2L)
-        viewModel.setCategoryFilter("Top")
+        viewModel.setCategoryFilter("上衣")
         advanceUntilIdle()
 
         assertEquals(setOf(1L), viewModel.uiState.value.selectedIds)
@@ -65,8 +65,8 @@ class ClosetViewModelTest {
     fun deleteSelectedUsesSynchronousFilterStateWhenUiStateHasNotAdvanced() = runTest(dispatcher) {
         val repository = FakeClosetRepository(
             garments = listOf(
-                garment(id = 1L, category = "Top"),
-                garment(id = 2L, category = "Shoes")
+                garment(id = 1L, category = "上衣"),
+                garment(id = 2L, category = "鞋履")
             )
         )
         val viewModel = ClosetViewModel(repository)
@@ -78,7 +78,7 @@ class ClosetViewModelTest {
         advanceUntilIdle()
         assertEquals(setOf(1L, 2L), viewModel.uiState.value.selectedIds)
 
-        viewModel.setCategoryFilter("Top")
+        viewModel.setCategoryFilter("上衣")
         viewModel.deleteSelected()
         advanceUntilIdle()
 
@@ -88,7 +88,7 @@ class ClosetViewModelTest {
     @Test
     fun repositoryFailurePopulatesErrorMessageAndClearsBusyState() = runTest(dispatcher) {
         val repository = FakeClosetRepository(
-            garments = listOf(garment(id = 1L, category = "Top")),
+            garments = listOf(garment(id = 1L, category = "上衣")),
             favoriteFailure = IllegalStateException("database unavailable")
         )
         val viewModel = ClosetViewModel(repository)
@@ -103,8 +103,11 @@ class ClosetViewModelTest {
     }
 
     @Test
-    fun addGarmentImagePathFailurePopulatesErrorMessageAndClearsBusyState() = runTest(dispatcher) {
-        val repository = FakeClosetRepository(garments = emptyList())
+    fun addGarmentRepositoryFailurePopulatesErrorMessageAndClearsBusyState() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(
+            garments = emptyList(),
+            addFailure = IllegalStateException("database unavailable")
+        )
         val viewModel = ClosetViewModel(repository)
         collectUiState(viewModel)
         advanceUntilIdle()
@@ -112,25 +115,50 @@ class ClosetViewModelTest {
         viewModel.addGarment(
             draft = GarmentDraft(
                 imagePath = "",
-                category = "Top",
-                colors = setOf("White"),
-                seasons = setOf("Spring"),
-                formality = "Medium",
-                styles = setOf("Clean"),
-                scenes = setOf("Commute"),
-                material = "Cotton",
+                category = "上衣",
+                colors = setOf("白色"),
+                seasons = setOf("春季"),
+                formality = "日常",
+                styles = setOf("简洁"),
+                scenes = setOf("通勤"),
+                material = "棉",
                 customTags = emptySet(),
                 isFavorite = false,
-                note = "Sample garment"
+                note = "手动录入"
             )
-        ) {
-            throw IllegalStateException("disk full")
-        }
+        )
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isBusy)
-        assertEquals("Could not add garment: disk full", viewModel.uiState.value.errorMessage)
+        assertEquals("保存衣物失败: database unavailable", viewModel.uiState.value.errorMessage)
         assertEquals(emptyList<GarmentDraft>(), repository.addedDrafts)
+    }
+
+    @Test
+    fun addGarmentStoresProvidedLocalImagePath() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(garments = emptyList())
+        val viewModel = ClosetViewModel(repository)
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.addGarment(
+            draft = GarmentDraft(
+                imagePath = "/local/camera.png",
+                category = "下装",
+                colors = setOf("黑色"),
+                seasons = setOf("冬季"),
+                formality = "正式",
+                styles = setOf("简洁"),
+                scenes = setOf("通勤"),
+                material = "棉",
+                customTags = emptySet(),
+                isFavorite = false,
+                note = "手动录入"
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals("/local/camera.png", repository.addedDrafts.single().imagePath)
     }
 
     @Test
@@ -141,31 +169,29 @@ class ClosetViewModelTest {
         advanceUntilIdle()
 
         viewModel.addGarment(
-            draft = GarmentDraft(
-                imagePath = "",
-                category = "Bottom",
-                colors = setOf("Black"),
-                seasons = setOf("Winter"),
-                formality = "Formal",
-                styles = setOf("Clean"),
-                scenes = setOf("Commute"),
-                material = "Cotton",
+            GarmentDraft(
+                imagePath = "/local/bottom.png",
+                category = "下装",
+                colors = setOf("黑色"),
+                seasons = setOf("冬季"),
+                formality = "正式",
+                styles = setOf("简洁"),
+                scenes = setOf("通勤"),
+                material = "棉",
                 customTags = emptySet(),
                 isFavorite = false,
-                note = "Sample garment"
+                note = "手动录入"
             )
-        ) {
-            "/local/generated-bottom.png"
-        }
+        )
         advanceUntilIdle()
 
         assertEquals(1, repository.addedDrafts.size)
         val addedDraft = repository.addedDrafts.single()
-        assertEquals("/local/generated-bottom.png", addedDraft.imagePath)
-        assertEquals("Bottom", addedDraft.category)
-        assertEquals(setOf("Black"), addedDraft.colors)
-        assertEquals(setOf("Winter"), addedDraft.seasons)
-        assertEquals("Formal", addedDraft.formality)
+        assertEquals("/local/bottom.png", addedDraft.imagePath)
+        assertEquals("下装", addedDraft.category)
+        assertEquals(setOf("黑色"), addedDraft.colors)
+        assertEquals(setOf("冬季"), addedDraft.seasons)
+        assertEquals("正式", addedDraft.formality)
     }
 
     private fun TestScope.collectUiState(viewModel: ClosetViewModel) {
@@ -211,12 +237,12 @@ class ClosetViewModelTest {
             id = id,
             imagePath = "/garments/$id.png",
             category = category,
-            colors = setOf("White"),
-            seasons = setOf("Spring"),
-            formality = "Medium",
-            styles = setOf("Clean"),
-            scenes = setOf("Commute"),
-            material = "Cotton",
+            colors = setOf("白色"),
+            seasons = setOf("春季"),
+            formality = "日常",
+            styles = setOf("简洁"),
+            scenes = setOf("通勤"),
+            material = "棉",
             customTags = emptySet(),
             isFavorite = false,
             note = null,

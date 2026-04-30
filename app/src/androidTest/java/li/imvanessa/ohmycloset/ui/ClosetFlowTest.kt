@@ -1,7 +1,11 @@
 package li.imvanessa.ohmycloset.ui
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -13,9 +17,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import li.imvanessa.ohmycloset.domain.ClosetStatsCalculator
+import li.imvanessa.ohmycloset.domain.Garment
+import li.imvanessa.ohmycloset.domain.GarmentDraft
 import li.imvanessa.ohmycloset.MainActivity
+import li.imvanessa.ohmycloset.ui.theme.OhMyClosetTheme
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertTrue
 import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.junit.rules.RuleChain
@@ -32,25 +41,109 @@ class ClosetFlowTest {
         .around(composeRule)
 
     @Test
-    fun addFavoriteSelectAndDeleteSampleGarment() {
+    fun addFavoriteSelectAndDeleteGarmentWithChineseLabelsAndCollapsedFilters() {
+        var nextId = 1L
+        var state by mutableStateOf(closetState())
+
+        fun updateState(
+            garments: List<Garment> = state.garments,
+            selectedIds: Set<Long> = state.selectedIds,
+            categoryFilter: String? = state.categoryFilter,
+            favoriteOnly: Boolean = state.favoriteOnly
+        ) {
+            state = closetState(
+                garments = garments,
+                selectedIds = selectedIds,
+                categoryFilter = categoryFilter,
+                favoriteOnly = favoriteOnly
+            )
+        }
+
+        fun setClosetContent(initialSelectedImagePath: String?) {
+            composeRule.setContent {
+                OhMyClosetTheme {
+                    ClosetScaffold(
+                        state = state,
+                        onAddGarment = { draft ->
+                            updateState(
+                                garments = state.garments + draft.toGarment(nextId++)
+                            )
+                        },
+                        onCategoryFilter = { category -> updateState(categoryFilter = category) },
+                        onFavoriteOnly = { favoriteOnly -> updateState(favoriteOnly = favoriteOnly) },
+                        onToggleSelection = { id ->
+                            val selectedIds = if (id in state.selectedIds) {
+                                state.selectedIds - id
+                            } else {
+                                state.selectedIds + id
+                            }
+                            updateState(selectedIds = selectedIds)
+                        },
+                        onToggleFavorite = { garment ->
+                            updateState(
+                                garments = state.garments.map { current ->
+                                    if (current.id == garment.id) {
+                                        current.copy(isFavorite = !current.isFavorite)
+                                    } else {
+                                        current
+                                    }
+                                }
+                            )
+                        },
+                        onDeleteSelected = {
+                            updateState(
+                                garments = state.garments.filterNot { it.id in state.selectedIds },
+                                selectedIds = emptySet()
+                            )
+                        },
+                        onClearError = {},
+                        initialSelectedImagePath = initialSelectedImagePath
+                    )
+                }
+            }
+        }
+
+        setClosetContent(initialSelectedImagePath = null)
+        composeRule.onNodeWithText("展开筛选").assertIsDisplayed()
+        composeRule.assertTextDoesNotExist("下装 0")
+
         composeRule.onNodeWithText("录入").performClick()
-        composeRule.onNodeWithText("Bottom").performClick()
-        composeRule.onNodeWithText("Black").performClick()
-        composeRule.onNodeWithText("Winter").performScrollTo().performClick()
-        composeRule.onNodeWithText("High").performScrollTo().performClick()
-        composeRule.onNodeWithTag("add-sample").performClick()
+        composeRule.onNodeWithText("拍照").assertIsDisplayed()
+        composeRule.onNodeWithText("从相册选择").assertIsDisplayed()
+        composeRule.onNodeWithText("请先拍照或选择照片").assertIsDisplayed()
+        composeRule.onNodeWithText("保存衣物").assertIsNotEnabled()
+        composeRule.onNodeWithText("下装").assertIsDisplayed()
+        composeRule.onNodeWithText("黑色").assertIsDisplayed()
+        composeRule.onNodeWithText("冬季").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("正式").performScrollTo().assertIsDisplayed()
+
+        setClosetContent(initialSelectedImagePath = "/local/test-garment.png")
+        composeRule.onNodeWithText("录入").performClick()
+        composeRule.onNodeWithText("下装").performClick()
+        composeRule.onNodeWithText("黑色").performClick()
+        composeRule.onNodeWithText("冬季").performScrollTo().performClick()
+        composeRule.onNodeWithText("正式").performScrollTo().performClick()
+        composeRule.onNodeWithText("保存衣物").performClick()
 
         composeRule.onNodeWithText("首页").performClick()
 
-        composeRule.waitUntilTextExists("Bottom")
+        composeRule.waitUntilTextExists("下装")
         composeRule.onNodeWithText("衣物").assertIsDisplayed()
         composeRule.onNodeWithText("筛选").assertIsDisplayed()
-        composeRule.onNodeWithText("Bottom").assertIsDisplayed()
-        composeRule.onNodeWithText("Bottom 1").assertIsDisplayed()
-        composeRule.onNodeWithText("颜色 Black").assertIsDisplayed()
-        composeRule.onNodeWithText("季节 Winter").assertIsDisplayed()
-        composeRule.onNodeWithText("正式度 High").assertIsDisplayed()
-        composeRule.onNodeWithText("场合 Commute").assertIsDisplayed()
+        composeRule.onNodeWithText("展开筛选").assertIsDisplayed()
+        composeRule.assertTextDoesNotExist("下装 1")
+        composeRule.onNodeWithText("下装").assertIsDisplayed()
+        composeRule.onNodeWithText("颜色 黑色").assertIsDisplayed()
+        composeRule.onNodeWithText("季节 冬季").assertIsDisplayed()
+        composeRule.onNodeWithText("正式度 正式").assertIsDisplayed()
+        composeRule.onNodeWithText("场合 通勤").assertIsDisplayed()
+
+        composeRule.onNodeWithText("展开筛选").performClick()
+        composeRule.onNodeWithText("收起筛选").assertIsDisplayed()
+        composeRule.onNodeWithText("下装 1").assertIsDisplayed()
+        composeRule.onNodeWithText("收起筛选").performClick()
+        composeRule.onNodeWithText("展开筛选").assertIsDisplayed()
+        composeRule.assertTextDoesNotExist("下装 1")
 
         composeRule.onAllNodesWithTag("favorite-action")
             .onFirst()
@@ -66,11 +159,50 @@ class ClosetFlowTest {
         composeRule.onNodeWithText("已选").assertIsDisplayed()
         composeRule.onNodeWithTag("delete-selected").performClick()
 
-        composeRule.waitUntilTextExists("还没有符合条件的衣物。去录入页添加一件样衣。")
+        composeRule.waitUntilTextExists("还没有符合条件的衣物。去录入页添加一件衣物。")
         composeRule.onNodeWithText("衣物").assertIsDisplayed()
         composeRule.onNodeWithText("筛选").assertIsDisplayed()
-        composeRule.onNodeWithText("Bottom 0").assertIsDisplayed()
+        composeRule.onNodeWithText("展开筛选").assertIsDisplayed()
+        composeRule.assertTextDoesNotExist("下装 0")
     }
+
+    private fun closetState(
+        garments: List<Garment> = emptyList(),
+        selectedIds: Set<Long> = emptySet(),
+        categoryFilter: String? = null,
+        favoriteOnly: Boolean = false
+    ): ClosetUiState =
+        ClosetUiState(
+            garments = garments,
+            selectedIds = selectedIds,
+            categoryFilter = categoryFilter,
+            favoriteOnly = favoriteOnly,
+            stats = ClosetStatsCalculator.calculate(garments)
+        )
+
+    private fun GarmentDraft.toGarment(id: Long): Garment =
+        Garment(
+            id = id,
+            imagePath = imagePath,
+            category = category,
+            colors = colors,
+            seasons = seasons,
+            formality = formality,
+            styles = styles,
+            scenes = scenes,
+            material = material,
+            customTags = customTags,
+            isFavorite = isFavorite,
+            note = note,
+            createdAt = id,
+            updatedAt = id
+        )
+}
+
+private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.assertTextDoesNotExist(
+    text: String
+) {
+    assertTrue(onAllNodesWithText(text).fetchSemanticsNodes().isEmpty())
 }
 
 private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.waitUntilTextExists(

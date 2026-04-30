@@ -67,13 +67,9 @@ class ClosetViewModel(
             state.copy(isBusy = busy, errorMessage = error)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClosetUiState())
 
-    fun addGarment(
-        draft: GarmentDraft,
-        createImagePath: () -> String
-    ) {
-        runRepositoryAction("Could not add garment") {
-            val imagePath = createImagePath()
-            repository.addGarment(draft.copy(imagePath = imagePath))
+    fun addGarment(draft: GarmentDraft) {
+        runRepositoryAction("保存衣物失败") {
+            repository.addGarment(draft)
         }
     }
 
@@ -97,7 +93,7 @@ class ClosetViewModel(
     }
 
     fun toggleFavorite(garment: Garment) {
-        runRepositoryAction("Could not update favorite") {
+        runRepositoryAction("更新收藏失败") {
             repository.setFavorite(garment.id, !garment.isFavorite)
         }
     }
@@ -106,7 +102,7 @@ class ClosetViewModel(
         val idsToDelete = selectedIds.value.intersect(currentVisibleIds())
         if (idsToDelete.isEmpty()) return
 
-        runRepositoryAction("Could not delete selected garments") {
+        runRepositoryAction("删除衣物失败") {
             repository.deleteGarments(idsToDelete)
             selectedIds.value = selectedIds.value - idsToDelete
         }

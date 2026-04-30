@@ -26,12 +26,12 @@ object ClosetStatsCalculator {
     }
 
     private fun suggestion(categoryCounts: Map<String, Int>): String {
-        val importantCategories = listOf("Top", "Outerwear", "Bottom", "Shoes")
+        val importantCategories = listOf("上衣", "外套", "下装", "鞋履")
         val missing = importantCategories.firstOrNull { categoryCounts.getOrDefault(it, 0) == 0 }
         return if (missing != null) {
-            "$missing is underrepresented in this closet."
+            "$missing 数量偏少，可以优先补充。"
         } else {
-            "Core categories are balanced enough for basic outfit planning."
+            "核心品类已经比较均衡，可以开始做基础搭配。"
         }
     }
 }

@@ -8,17 +8,17 @@ class GarmentValidatorTest {
     @Test
     fun validDraftHasNoErrors() {
         val draft = GarmentDraft(
-            imagePath = "/tmp/sample.png",
-            category = "Top",
-            colors = setOf("White"),
-            seasons = setOf("Spring"),
-            formality = "Medium",
-            styles = setOf("Clean"),
-            scenes = setOf("Commute"),
-            material = "Cotton",
-            customTags = setOf("Interview"),
+            imagePath = "/tmp/photo.png",
+            category = "上衣",
+            colors = setOf("白色"),
+            seasons = setOf("春季"),
+            formality = "日常",
+            styles = setOf("简洁"),
+            scenes = setOf("通勤"),
+            material = "棉",
+            customTags = setOf("面试"),
             isFavorite = true,
-            note = "Crisp shirt"
+            note = "白衬衫"
         )
 
         assertTrue(GarmentValidator.validate(draft).isEmpty())
@@ -42,11 +42,11 @@ class GarmentValidatorTest {
 
         assertEquals(
             listOf(
-                ValidationError("imagePath", "Image is required"),
-                ValidationError("category", "Category is required"),
-                ValidationError("colors", "At least one color is required"),
-                ValidationError("seasons", "At least one season is required"),
-                ValidationError("formality", "Formality is required")
+                ValidationError("imagePath", "请先拍照或选择照片"),
+                ValidationError("category", "请选择类别"),
+                ValidationError("colors", "请至少选择一种颜色"),
+                ValidationError("seasons", "请至少选择一个季节"),
+                ValidationError("formality", "请选择正式度")
             ),
             GarmentValidator.validate(draft)
         )
@@ -55,11 +55,11 @@ class GarmentValidatorTest {
     @Test
     fun blankColorEntriesReturnColorRequiredError() {
         val draft = GarmentDraft(
-            imagePath = "/tmp/sample.png",
-            category = "Top",
+            imagePath = "/tmp/photo.png",
+            category = "上衣",
             colors = setOf("", "   "),
-            seasons = setOf("Spring"),
-            formality = "Medium",
+            seasons = setOf("春季"),
+            formality = "日常",
             styles = emptySet(),
             scenes = emptySet(),
             material = null,
@@ -69,7 +69,7 @@ class GarmentValidatorTest {
         )
 
         assertEquals(
-            listOf(ValidationError("colors", "At least one color is required")),
+            listOf(ValidationError("colors", "请至少选择一种颜色")),
             GarmentValidator.validate(draft)
         )
     }
@@ -77,11 +77,11 @@ class GarmentValidatorTest {
     @Test
     fun blankSeasonEntriesReturnSeasonRequiredError() {
         val draft = GarmentDraft(
-            imagePath = "/tmp/sample.png",
-            category = "Top",
-            colors = setOf("White"),
+            imagePath = "/tmp/photo.png",
+            category = "上衣",
+            colors = setOf("白色"),
             seasons = setOf("", "   "),
-            formality = "Medium",
+            formality = "日常",
             styles = emptySet(),
             scenes = emptySet(),
             material = null,
@@ -91,7 +91,7 @@ class GarmentValidatorTest {
         )
 
         assertEquals(
-            listOf(ValidationError("seasons", "At least one season is required")),
+            listOf(ValidationError("seasons", "请至少选择一个季节")),
             GarmentValidator.validate(draft)
         )
     }

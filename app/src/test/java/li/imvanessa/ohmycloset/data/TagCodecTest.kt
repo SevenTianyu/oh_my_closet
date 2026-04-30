@@ -6,7 +6,7 @@ import org.junit.Test
 class TagCodecTest {
     @Test
     fun encodesSortedDistinctTags() {
-        assertEquals("Blue|White", TagCodec.encode(setOf("White", "Blue", "White")))
+        assertEquals("白色|蓝色", TagCodec.encode(setOf("白色", "蓝色", "白色")))
     }
 
     @Test
@@ -16,7 +16,7 @@ class TagCodecTest {
 
     @Test
     fun trimsAndDropsBlankTags() {
-        assertEquals(setOf("Blue", "White"), TagCodec.decode(" Blue | | White "))
+        assertEquals(setOf("蓝色", "白色"), TagCodec.decode(" 蓝色 | | 白色 "))
     }
 
     @Test

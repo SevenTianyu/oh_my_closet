@@ -37,10 +37,10 @@ data class ValidationError(
 )
 
 object SystemTags {
-    val categories = listOf("Top", "Bottom", "Outerwear", "Dress", "Shoes", "Bag", "Accessory")
-    val colors = listOf("Black", "White", "Gray", "Blue", "Navy", "Brown", "Beige", "Green", "Red")
-    val seasons = listOf("Spring", "Summer", "Autumn", "Winter")
-    val formalities = listOf("Low", "Medium", "High")
-    val styles = listOf("Clean", "Casual", "Business", "Sport", "Minimal", "Bright")
-    val scenes = listOf("Commute", "Date", "Sport", "Travel", "Interview", "Formal", "Daily")
+    val categories = listOf("上衣", "下装", "外套", "连衣裙", "鞋履", "包袋", "配饰")
+    val colors = listOf("黑色", "白色", "灰色", "蓝色", "藏蓝", "棕色", "米色", "绿色", "红色")
+    val seasons = listOf("春季", "夏季", "秋季", "冬季")
+    val formalities = listOf("休闲", "日常", "正式")
+    val styles = listOf("简洁", "休闲", "通勤", "运动", "极简", "明亮")
+    val scenes = listOf("通勤", "约会", "运动", "旅行", "面试", "正式", "日常")
 }

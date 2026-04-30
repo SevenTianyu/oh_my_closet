@@ -1,6 +1,10 @@
 package li.imvanessa.ohmycloset.ui
 
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import li.imvanessa.ohmycloset.domain.Garment
 import li.imvanessa.ohmycloset.domain.GarmentDraft
 import li.imvanessa.ohmycloset.domain.SystemTags
+import li.imvanessa.ohmycloset.storage.CameraImageTarget
 
 private enum class ClosetTab(
     val label: String,
@@ -72,12 +77,20 @@ private enum class ClosetTab(
 fun ClosetScaffold(
     state: ClosetUiState,
     onAddGarment: (GarmentDraft) -> Unit,
+    onCreateCameraImageTarget: () -> CameraImageTarget = {
+        error("未配置拍照入口")
+    },
+    onCopyGalleryImage: (Uri) -> String = {
+        error("未配置相册导入入口")
+    },
+    onDiscardImage: (String) -> Unit = {},
     onCategoryFilter: (String?) -> Unit,
     onFavoriteOnly: (Boolean) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onToggleFavorite: (Garment) -> Unit,
     onDeleteSelected: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    initialSelectedImagePath: String? = null
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(ClosetTab.Home) }
 
@@ -137,7 +150,11 @@ fun ClosetScaffold(
 
                 ClosetTab.Add -> AddScreen(
                     isBusy = state.isBusy,
-                    onAddGarment = onAddGarment
+                    onAddGarment = onAddGarment,
+                    onCreateCameraImageTarget = onCreateCameraImageTarget,
+                    onCopyGalleryImage = onCopyGalleryImage,
+                    onDiscardImage = onDiscardImage,
+                    initialSelectedImagePath = initialSelectedImagePath
                 )
 
                 ClosetTab.Recommend -> RecommendScreen()
@@ -278,37 +295,64 @@ private fun FilterSection(
     onCategoryFilter: (String?) -> Unit,
     onFavoriteOnly: (Boolean) -> Unit
 ) {
+    var filtersExpanded by rememberSaveable { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "筛选",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            FilterChip(
-                selected = state.categoryFilter == null,
-                onClick = { onCategoryFilter(null) },
-                label = { Text("全部") }
-            )
-            SystemTags.categories.forEach { category ->
-                FilterChip(
-                    selected = state.categoryFilter == category,
-                    onClick = { onCategoryFilter(category) },
-                    label = {
-                        Text("$category ${state.stats.categoryCounts.getOrDefault(category, 0)}")
-                    }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "筛选",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = filterSummary(state),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
                 )
             }
-            FilterChip(
-                selected = state.favoriteOnly,
-                onClick = { onFavoriteOnly(!state.favoriteOnly) },
-                label = { Text("只看收藏") }
-            )
+            TextButton(onClick = { filtersExpanded = !filtersExpanded }) {
+                Text(if (filtersExpanded) "收起筛选" else "展开筛选")
+            }
+        }
+
+        if (filtersExpanded) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = state.categoryFilter == null,
+                    onClick = { onCategoryFilter(null) },
+                    label = { Text("全部") }
+                )
+                SystemTags.categories.forEach { category ->
+                    FilterChip(
+                        selected = state.categoryFilter == category,
+                        onClick = { onCategoryFilter(category) },
+                        label = {
+                            Text("$category ${state.stats.categoryCounts.getOrDefault(category, 0)}")
+                        }
+                    )
+                }
+                FilterChip(
+                    selected = state.favoriteOnly,
+                    onClick = { onFavoriteOnly(!state.favoriteOnly) },
+                    label = { Text("只看收藏") }
+                )
+            }
         }
     }
+}
+
+private fun filterSummary(state: ClosetUiState): String {
+    val category = state.categoryFilter ?: "全部分类"
+    val favorite = if (state.favoriteOnly) "只看收藏" else "全部衣物"
+    return "$category / $favorite"
 }
 
 @Composable
@@ -386,7 +430,7 @@ private fun EmptyGarmentState(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "还没有符合条件的衣物。去录入页添加一件样衣。",
+            text = "还没有符合条件的衣物。去录入页添加一件衣物。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary
         )
@@ -517,12 +561,46 @@ private fun TagLine(
 @Composable
 private fun AddScreen(
     isBusy: Boolean,
-    onAddGarment: (GarmentDraft) -> Unit
+    onAddGarment: (GarmentDraft) -> Unit,
+    onCreateCameraImageTarget: () -> CameraImageTarget,
+    onCopyGalleryImage: (Uri) -> String,
+    onDiscardImage: (String) -> Unit,
+    initialSelectedImagePath: String? = null
 ) {
-    var selectedCategory by rememberSaveable { mutableStateOf("Top") }
-    var selectedColor by rememberSaveable { mutableStateOf("White") }
-    var selectedSeason by rememberSaveable { mutableStateOf("Spring") }
-    var selectedFormality by rememberSaveable { mutableStateOf("Medium") }
+    var selectedCategory by rememberSaveable { mutableStateOf(SystemTags.categories.first()) }
+    var selectedColor by rememberSaveable { mutableStateOf(SystemTags.colors.first()) }
+    var selectedSeason by rememberSaveable { mutableStateOf(SystemTags.seasons.first()) }
+    var selectedFormality by rememberSaveable { mutableStateOf(SystemTags.formalities.first()) }
+    var selectedImagePath by rememberSaveable { mutableStateOf(initialSelectedImagePath) }
+    var mediaError by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraTarget by remember { mutableStateOf<CameraImageTarget?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { captured ->
+        val target = pendingCameraTarget
+        if (captured && target != null) {
+            selectedImagePath = target.path
+            mediaError = null
+        } else {
+            target?.let { onDiscardImage(it.path) }
+        }
+        pendingCameraTarget = null
+    }
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching { onCopyGalleryImage(uri) }
+                .onSuccess { path ->
+                    selectedImagePath = path
+                    mediaError = null
+                }
+                .onFailure { error ->
+                    mediaError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "无法读取选择的照片"
+                }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -537,9 +615,40 @@ private fun AddScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "M1 先使用本地生成的样衣图片占位，同时记录你选择的基础标签。",
+            text = "先拍照或从相册选择照片，再记录基础标签。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary
+        )
+        ImageSourceSection(
+            selectedImagePath = selectedImagePath,
+            isBusy = isBusy,
+            mediaError = mediaError,
+            onTakePhoto = takePhoto@{
+                val target = runCatching { onCreateCameraImageTarget() }
+                    .getOrElse { error ->
+                        mediaError = error.message?.takeIf { it.isNotBlank() }
+                            ?: "无法创建拍照文件"
+                        return@takePhoto
+                    }
+                pendingCameraTarget = target
+                runCatching { cameraLauncher.launch(target.uri) }
+                    .onFailure { error ->
+                        pendingCameraTarget = null
+                        onDiscardImage(target.path)
+                        mediaError = error.message?.takeIf { it.isNotBlank() }
+                            ?: "无法打开相机"
+                    }
+            },
+            onPickPhoto = {
+                runCatching {
+                    galleryLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }.onFailure { error ->
+                    mediaError = error.message?.takeIf { it.isNotBlank() }
+                        ?: "无法打开相册"
+                }
+            }
         )
         MetadataChoiceSection(
             title = "类别",
@@ -571,26 +680,108 @@ private fun AddScreen(
         )
         Button(
             onClick = {
+                val imagePath = selectedImagePath ?: return@Button
                 onAddGarment(
                     GarmentDraft(
-                        imagePath = "",
+                        imagePath = imagePath,
                         category = selectedCategory,
                         colors = setOf(selectedColor),
                         seasons = setOf(selectedSeason),
                         formality = selectedFormality,
-                        styles = setOf("Clean"),
-                        scenes = setOf("Commute"),
-                        material = "Cotton",
+                        styles = setOf("简洁"),
+                        scenes = setOf("通勤"),
+                        material = "棉",
                         customTags = emptySet(),
                         isFavorite = false,
-                        note = "Sample garment"
+                        note = "手动录入"
                     )
                 )
+                selectedImagePath = null
+                mediaError = null
             },
-            enabled = !isBusy,
-            modifier = Modifier.testTag("add-sample")
+            enabled = !isBusy && selectedImagePath != null,
+            modifier = Modifier.testTag("save-garment")
         ) {
-            Text(if (isBusy) "添加中..." else "添加衣物")
+            Text(if (isBusy) "保存中..." else "保存衣物")
+        }
+    }
+}
+
+@Composable
+private fun ImageSourceSection(
+    selectedImagePath: String?,
+    isBusy: Boolean,
+    mediaError: String?,
+    onTakePhoto: () -> Unit,
+    onPickPhoto: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = onTakePhoto,
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("拍照")
+            }
+            OutlinedButton(
+                onClick = onPickPhoto,
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("从相册选择")
+            }
+        }
+
+        SelectedImageStatus(selectedImagePath = selectedImagePath)
+
+        mediaError?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectedImageStatus(selectedImagePath: String?) {
+    val bitmap = remember(selectedImagePath) {
+        selectedImagePath?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(120.dp)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                bitmap != null -> Image(
+                    bitmap = bitmap,
+                    contentDescription = "已选择照片",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                selectedImagePath != null -> Text(
+                    text = "已选择照片",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+
+                else -> Text(
+                    text = "请先拍照或选择照片",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
         }
     }
 }

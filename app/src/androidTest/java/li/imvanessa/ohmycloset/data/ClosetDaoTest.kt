@@ -32,7 +32,7 @@ class ClosetDaoTest {
     @Test
     fun insertsUpdatesAndDeletesGarments() = runBlocking {
         val dao = database.closetDao()
-        val id = dao.insertGarment(entity(category = "Top", favorite = false))
+        val id = dao.insertGarment(entity(category = "上衣", favorite = false))
 
         assertEquals(1, dao.observeGarments().first().size)
 
@@ -87,10 +87,10 @@ class ClosetDaoTest {
     fun deleteGarmentRecordsDeletesRelatedRowsAndReturnsDeletedGarments() = runBlocking {
         val dao = database.closetDao()
         val firstId = dao.insertGarment(
-            entity(category = "Top", favorite = false, imagePath = "/tmp/first.png")
+            entity(category = "上衣", favorite = false, imagePath = "/tmp/first.png")
         )
         val secondId = dao.insertGarment(
-            entity(category = "Bottom", favorite = false, imagePath = "/tmp/second.png")
+            entity(category = "下装", favorite = false, imagePath = "/tmp/second.png")
         )
         dao.insertOutfit(outfit(garmentIds = "$firstId|$secondId"))
         dao.insertOutfit(outfit(garmentIds = "$secondId"))
@@ -108,13 +108,13 @@ class ClosetDaoTest {
     private fun entity(
         category: String,
         favorite: Boolean,
-        imagePath: String = "/tmp/sample.png"
+        imagePath: String = "/tmp/photo.png"
     ) = GarmentEntity(
         imagePath = imagePath,
         category = category,
-        colors = "White",
-        seasons = "Spring",
-        formality = "Medium",
+        colors = "白色",
+        seasons = "春季",
+        formality = "日常",
         styles = "",
         scenes = "",
         material = null,

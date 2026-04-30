@@ -5,19 +5,19 @@ object GarmentValidator {
         val errors = mutableListOf<ValidationError>()
 
         if (draft.imagePath.isBlank()) {
-            errors += ValidationError("imagePath", "Image is required")
+            errors += ValidationError("imagePath", "请先拍照或选择照片")
         }
         if (draft.category.isBlank()) {
-            errors += ValidationError("category", "Category is required")
+            errors += ValidationError("category", "请选择类别")
         }
         if (draft.colors.none { it.isNotBlank() }) {
-            errors += ValidationError("colors", "At least one color is required")
+            errors += ValidationError("colors", "请至少选择一种颜色")
         }
         if (draft.seasons.none { it.isNotBlank() }) {
-            errors += ValidationError("seasons", "At least one season is required")
+            errors += ValidationError("seasons", "请至少选择一个季节")
         }
         if (draft.formality.isBlank()) {
-            errors += ValidationError("formality", "Formality is required")
+            errors += ValidationError("formality", "请选择正式度")
         }
 
         return errors
