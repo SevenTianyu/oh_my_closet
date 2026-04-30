@@ -1,5 +1,7 @@
 .superpowers/
+.worktrees/
 local.properties
+*.apk
 *.jks
 *.keystore
 .gradle/
