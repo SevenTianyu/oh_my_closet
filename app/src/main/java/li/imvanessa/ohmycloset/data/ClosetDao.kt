@@ -33,6 +33,12 @@ abstract class ClosetDao {
     @Query("UPDATE garments SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :id")
     abstract suspend fun updateFavorite(id: Long, isFavorite: Boolean, updatedAt: Long)
 
+    @Query("UPDATE outfits SET isFavorite = :isFavorite WHERE id = :id")
+    abstract suspend fun updateOutfitFavorite(id: Long, isFavorite: Boolean)
+
+    @Query("UPDATE outfits SET lastWornAt = :lastWornAt, wearCount = wearCount + 1 WHERE id = :id")
+    abstract suspend fun markOutfitWorn(id: Long, lastWornAt: Long)
+
     @Query("DELETE FROM garments WHERE id IN (:ids)")
     abstract suspend fun deleteGarments(ids: List<Long>)
 

@@ -16,6 +16,12 @@ import li.imvanessa.ohmycloset.domain.ClosetStats
 import li.imvanessa.ohmycloset.domain.ClosetStatsCalculator
 import li.imvanessa.ohmycloset.domain.Garment
 import li.imvanessa.ohmycloset.domain.GarmentDraft
+import li.imvanessa.ohmycloset.domain.OutfitRecommendation
+import li.imvanessa.ohmycloset.domain.OutfitRecommendationEngine
+import li.imvanessa.ohmycloset.domain.RecommendationRequest
+import li.imvanessa.ohmycloset.domain.WeatherSnapshot
+import li.imvanessa.ohmycloset.weather.QWeatherClient
+import li.imvanessa.ohmycloset.weather.WeatherClient
 
 data class ClosetUiState(
     val garments: List<Garment> = emptyList(),
@@ -23,6 +29,14 @@ data class ClosetUiState(
     val categoryFilter: String? = null,
     val favoriteOnly: Boolean = false,
     val stats: ClosetStats = ClosetStatsCalculator.calculate(emptyList()),
+    val recommendationWeather: WeatherSnapshot = WeatherSnapshot.manual(text = "晴", temperatureCelsius = 22),
+    val recommendationScene: String = "通勤",
+    val recommendationStyle: String = "简洁",
+    val recommendationFormality: String = "日常",
+    val recommendationPreferFavorites: Boolean = false,
+    val recommendationNote: String? = null,
+    val currentRecommendation: OutfitRecommendation? = null,
+    val savedRecommendationOutfitId: Long? = null,
     val isBusy: Boolean = false,
     val errorMessage: String? = null
 ) {
@@ -34,7 +48,9 @@ data class ClosetUiState(
 }
 
 class ClosetViewModel(
-    private val repository: ClosetRepository
+    private val repository: ClosetRepository,
+    private val recommendationEngine: OutfitRecommendationEngine = OutfitRecommendationEngine(),
+    private val weatherClient: WeatherClient = QWeatherClient()
 ) : ViewModel() {
     private val selectedIds = MutableStateFlow(emptySet<Long>())
     private val categoryFilter = MutableStateFlow<String?>(null)
@@ -42,6 +58,14 @@ class ClosetViewModel(
     private val isBusy = MutableStateFlow(false)
     private val errorMessage = MutableStateFlow<String?>(null)
     private val latestGarments = MutableStateFlow(emptyList<Garment>())
+    private val recommendationWeather = MutableStateFlow(WeatherSnapshot.manual(text = "晴", temperatureCelsius = 22))
+    private val recommendationScene = MutableStateFlow("通勤")
+    private val recommendationStyle = MutableStateFlow("简洁")
+    private val recommendationFormality = MutableStateFlow("日常")
+    private val recommendationPreferFavorites = MutableStateFlow(false)
+    private val recommendationNote = MutableStateFlow<String?>(null)
+    private val currentRecommendation = MutableStateFlow<OutfitRecommendation?>(null)
+    private val savedRecommendationOutfitId = MutableStateFlow<Long?>(null)
     private val garments =
         repository.observeGarments().onEach { garments ->
             latestGarments.value = garments
@@ -50,15 +74,49 @@ class ClosetViewModel(
 
     val uiState: StateFlow<ClosetUiState> =
         combine(
-            combine(garments, selectedIds, categoryFilter, favoriteOnly) { garments, selected, category, favorites ->
-                val visibleIds = visibleIds(garments, category, favorites)
+            combine(
+                garments,
+                selectedIds,
+                categoryFilter,
+                favoriteOnly,
+                recommendationWeather,
+                recommendationScene,
+                recommendationStyle,
+                recommendationFormality,
+                recommendationPreferFavorites,
+                recommendationNote,
+                currentRecommendation,
+                savedRecommendationOutfitId
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val currentGarments = values[0] as List<Garment>
+                val selected = values[1] as Set<Long>
+                val category = values[2] as String?
+                val favorites = values[3] as Boolean
+                val weather = values[4] as WeatherSnapshot
+                val scene = values[5] as String
+                val style = values[6] as String
+                val formality = values[7] as String
+                val preferFavorites = values[8] as Boolean
+                val note = values[9] as String?
+                val recommendation = values[10] as OutfitRecommendation?
+                val outfitId = values[11] as Long?
+                val visibleIds = visibleIds(currentGarments, category, favorites)
 
                 ClosetUiState(
-                    garments = garments,
+                    garments = currentGarments,
                     selectedIds = selected.intersect(visibleIds),
                     categoryFilter = category,
                     favoriteOnly = favorites,
-                    stats = ClosetStatsCalculator.calculate(garments)
+                    stats = ClosetStatsCalculator.calculate(currentGarments),
+                    recommendationWeather = weather,
+                    recommendationScene = scene,
+                    recommendationStyle = style,
+                    recommendationFormality = formality,
+                    recommendationPreferFavorites = preferFavorites,
+                    recommendationNote = note,
+                    currentRecommendation = recommendation,
+                    savedRecommendationOutfitId = outfitId
                 )
             },
             isBusy,
@@ -112,9 +170,100 @@ class ClosetViewModel(
         }
     }
 
+    fun updateRecommendationWeather(text: String, temperatureCelsius: Int) {
+        recommendationWeather.value = WeatherSnapshot.manual(text = text, temperatureCelsius = temperatureCelsius)
+        savedRecommendationOutfitId.value = null
+    }
+
+    fun fetchQWeather(apiKey: String, longitude: Double, latitude: Double) {
+        runRepositoryAction("获取天气失败") {
+            recommendationWeather.value = weatherClient.fetchNow(
+                longitude = longitude,
+                latitude = latitude,
+                apiKey = apiKey
+            )
+            savedRecommendationOutfitId.value = null
+        }
+    }
+
+    fun updateRecommendationScene(scene: String) {
+        recommendationScene.value = scene
+        savedRecommendationOutfitId.value = null
+    }
+
+    fun updateRecommendationStyle(style: String) {
+        recommendationStyle.value = style
+        savedRecommendationOutfitId.value = null
+    }
+
+    fun updateRecommendationFormality(formality: String) {
+        recommendationFormality.value = formality
+        savedRecommendationOutfitId.value = null
+    }
+
+    fun updateRecommendationPreferFavorites(value: Boolean) {
+        recommendationPreferFavorites.value = value
+        savedRecommendationOutfitId.value = null
+    }
+
+    fun updateRecommendationNote(note: String?) {
+        recommendationNote.value = note?.takeIf { it.isNotBlank() }
+        savedRecommendationOutfitId.value = null
+    }
+
+    fun generateRecommendation() {
+        currentRecommendation.value = recommendationEngine.recommend(
+            garments = latestGarments.value,
+            request = currentRecommendationRequest()
+        )
+        savedRecommendationOutfitId.value = null
+    }
+
+    fun saveCurrentRecommendation(isFavorite: Boolean) {
+        val recommendation = currentRecommendation.value ?: return
+        val garmentIds = recommendation.garments.map { it.id }
+        if (garmentIds.isEmpty()) return
+
+        runRepositoryAction("保存推荐失败") {
+            val outfitId = repository.saveOutfit(
+                garmentIds = garmentIds,
+                request = recommendation.request,
+                isFavorite = isFavorite
+            )
+            savedRecommendationOutfitId.value = outfitId
+        }
+    }
+
+    fun recordCurrentRecommendationWorn(note: String?) {
+        val recommendation = currentRecommendation.value ?: return
+        val outfitId = savedRecommendationOutfitId.value ?: return
+        val garmentIds = recommendation.garments.map { it.id }
+        if (garmentIds.isEmpty()) return
+
+        runRepositoryAction("记录穿搭失败") {
+            repository.recordWorn(
+                outfitId = outfitId,
+                garmentIds = garmentIds,
+                weather = recommendation.request.weather,
+                scene = recommendation.request.scene,
+                note = note
+            )
+        }
+    }
+
     fun clearError() {
         errorMessage.value = null
     }
+
+    private fun currentRecommendationRequest(): RecommendationRequest =
+        RecommendationRequest(
+            weather = recommendationWeather.value,
+            scene = recommendationScene.value,
+            style = recommendationStyle.value,
+            formality = recommendationFormality.value,
+            preferFavorites = recommendationPreferFavorites.value,
+            note = recommendationNote.value
+        )
 
     private fun constrainSelectionToCurrentVisibility() {
         selectedIds.value = selectedIds.value.intersect(currentVisibleIds())

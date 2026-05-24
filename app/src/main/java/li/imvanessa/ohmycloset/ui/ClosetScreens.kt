@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +69,7 @@ import kotlinx.coroutines.withContext
 import li.imvanessa.ohmycloset.domain.Garment
 import li.imvanessa.ohmycloset.domain.GarmentDraft
 import li.imvanessa.ohmycloset.domain.SystemTags
+import li.imvanessa.ohmycloset.segmentation.ManualCropPreset
 import li.imvanessa.ohmycloset.storage.CameraImageTarget
 
 private enum class ClosetTab(
@@ -91,11 +93,26 @@ fun ClosetScaffold(
         error("未配置相册导入入口")
     },
     onDiscardImage: (String) -> Unit = {},
+    onAutoWhiteBackground: (String) -> String = {
+        error("未配置自动白底处理")
+    },
+    onManualCrop: (String, ManualCropPreset) -> String = { _, _ ->
+        error("未配置手动裁剪")
+    },
     onCategoryFilter: (String?) -> Unit,
     onFavoriteOnly: (Boolean) -> Unit,
     onToggleSelection: (Long) -> Unit,
     onToggleFavorite: (Garment) -> Unit,
     onDeleteSelected: () -> Unit,
+    onRecommendationWeather: (String, Int) -> Unit = { _, _ -> },
+    onRecommendationScene: (String) -> Unit = {},
+    onRecommendationStyle: (String) -> Unit = {},
+    onRecommendationFormality: (String) -> Unit = {},
+    onRecommendationPreferFavorites: (Boolean) -> Unit = {},
+    onFetchQWeather: (String, Double, Double) -> Unit = { _, _, _ -> },
+    onGenerateRecommendation: () -> Unit = {},
+    onSaveRecommendationFavorite: () -> Unit = {},
+    onRecordRecommendationWorn: () -> Unit = {},
     onClearError: () -> Unit,
     initialSelectedImagePath: String? = null
 ) {
@@ -161,10 +178,23 @@ fun ClosetScaffold(
                     onCreateCameraImageTarget = onCreateCameraImageTarget,
                     onCopyGalleryImage = onCopyGalleryImage,
                     onDiscardImage = onDiscardImage,
+                    onAutoWhiteBackground = onAutoWhiteBackground,
+                    onManualCrop = onManualCrop,
                     initialSelectedImagePath = initialSelectedImagePath
                 )
 
-                ClosetTab.Recommend -> RecommendScreen()
+                ClosetTab.Recommend -> RecommendScreen(
+                    state = state,
+                    onWeatherSelected = onRecommendationWeather,
+                    onSceneSelected = onRecommendationScene,
+                    onStyleSelected = onRecommendationStyle,
+                    onFormalitySelected = onRecommendationFormality,
+                    onPreferFavoritesChanged = onRecommendationPreferFavorites,
+                    onFetchQWeather = onFetchQWeather,
+                    onGenerateRecommendation = onGenerateRecommendation,
+                    onSaveRecommendationFavorite = onSaveRecommendationFavorite,
+                    onRecordRecommendationWorn = onRecordRecommendationWorn
+                )
             }
         }
     }
@@ -571,6 +601,8 @@ private fun AddScreen(
     onCreateCameraImageTarget: () -> CameraImageTarget,
     onCopyGalleryImage: suspend (Uri) -> String,
     onDiscardImage: (String) -> Unit,
+    onAutoWhiteBackground: (String) -> String,
+    onManualCrop: (String, ManualCropPreset) -> String,
     initialSelectedImagePath: String? = null
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(SystemTags.categories.first()) }
@@ -600,6 +632,27 @@ private fun AddScreen(
         mediaError = null
         if (previousPath != null && previousPath != path) {
             discardImage(previousPath)
+        }
+    }
+
+    fun processSelectedImage(
+        failureMessage: String,
+        processor: (String) -> String
+    ) {
+        val sourcePath = selectedImagePath ?: return
+        mediaScope.launch {
+            mediaBusy = true
+            mediaError = null
+            try {
+                val processedPath = withContext(Dispatchers.IO) { processor(sourcePath) }
+                replaceSelectedImage(processedPath)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                mediaError = error.message?.takeIf { it.isNotBlank() } ?: failureMessage
+            } finally {
+                mediaBusy = false
+            }
         }
     }
 
@@ -684,6 +737,12 @@ private fun AddScreen(
                     mediaError = error.message?.takeIf { it.isNotBlank() }
                         ?: "无法打开相册"
                 }
+            },
+            onAutoWhiteBackground = {
+                processSelectedImage("自动白底处理失败") { path -> onAutoWhiteBackground(path) }
+            },
+            onManualCrop = { preset ->
+                processSelectedImage("手动裁剪失败") { path -> onManualCrop(path, preset) }
             }
         )
         MetadataChoiceSection(
@@ -750,7 +809,9 @@ private fun ImageSourceSection(
     isBusy: Boolean,
     mediaError: String?,
     onTakePhoto: () -> Unit,
-    onPickPhoto: () -> Unit
+    onPickPhoto: () -> Unit,
+    onAutoWhiteBackground: () -> Unit,
+    onManualCrop: (ManualCropPreset) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -771,6 +832,38 @@ private fun ImageSourceSection(
         }
 
         SelectedImageStatus(selectedImagePath = selectedImagePath)
+
+        if (selectedImagePath != null) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onAutoWhiteBackground,
+                    enabled = !isBusy
+                ) {
+                    Text("自动白底")
+                }
+                OutlinedButton(
+                    onClick = { onManualCrop(ManualCropPreset.CenterSquare) },
+                    enabled = !isBusy
+                ) {
+                    Text("中心裁剪")
+                }
+                OutlinedButton(
+                    onClick = { onManualCrop(ManualCropPreset.TopHalf) },
+                    enabled = !isBusy
+                ) {
+                    Text("上半裁剪")
+                }
+                OutlinedButton(
+                    onClick = { onManualCrop(ManualCropPreset.BottomHalf) },
+                    enabled = !isBusy
+                ) {
+                    Text("下半裁剪")
+                }
+            }
+        }
 
         if (isBusy) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -903,23 +996,235 @@ private fun MetadataChoiceSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RecommendScreen() {
+private fun RecommendScreen(
+    state: ClosetUiState,
+    onWeatherSelected: (String, Int) -> Unit,
+    onSceneSelected: (String) -> Unit,
+    onStyleSelected: (String) -> Unit,
+    onFormalitySelected: (String) -> Unit,
+    onPreferFavoritesChanged: (Boolean) -> Unit,
+    onFetchQWeather: (String, Double, Double) -> Unit,
+    onGenerateRecommendation: () -> Unit,
+    onSaveRecommendationFavorite: () -> Unit,
+    onRecordRecommendationWorn: () -> Unit
+) {
+    var qWeatherKey by rememberSaveable { mutableStateOf("") }
+    var longitudeText by rememberSaveable { mutableStateOf("116.41") }
+    var latitudeText by rememberSaveable { mutableStateOf("39.90") }
+    var weatherInputError by rememberSaveable { mutableStateOf<String?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
             text = "推荐",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
-        Text(
-            text = "搭配推荐会在后续里程碑接入。当前版本先沉淀衣物、筛选和收藏数据。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.secondary
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("QWeather 实时天气", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = qWeatherKey,
+                    onValueChange = { qWeatherKey = it },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = longitudeText,
+                        onValueChange = { longitudeText = it },
+                        label = { Text("经度") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = latitudeText,
+                        onValueChange = { latitudeText = it },
+                        label = { Text("纬度") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val longitude = longitudeText.toDoubleOrNull()
+                        val latitude = latitudeText.toDoubleOrNull()
+                        if (qWeatherKey.isBlank() || longitude == null || latitude == null) {
+                            weatherInputError = "请填写 QWeather key 和有效经纬度"
+                        } else {
+                            weatherInputError = null
+                            onFetchQWeather(qWeatherKey, longitude, latitude)
+                        }
+                    },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("获取实时天气")
+                }
+                weatherInputError?.let { message ->
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        RecommendationChoiceSection(
+            title = "天气",
+            options = listOf("晴" to 23, "多云" to 20, "小雨" to 17, "寒冷" to 5),
+            selectedLabel = state.recommendationWeather.text,
+            onSelected = onWeatherSelected
         )
+        RecommendationChipSection(
+            title = "场景",
+            options = SystemTags.scenes,
+            selectedOption = state.recommendationScene,
+            onOptionSelected = onSceneSelected
+        )
+        RecommendationChipSection(
+            title = "风格",
+            options = SystemTags.styles,
+            selectedOption = state.recommendationStyle,
+            onOptionSelected = onStyleSelected
+        )
+        RecommendationChipSection(
+            title = "正式度",
+            options = SystemTags.formalities,
+            selectedOption = state.recommendationFormality,
+            onOptionSelected = onFormalitySelected
+        )
+
+        FilterChip(
+            selected = state.recommendationPreferFavorites,
+            onClick = { onPreferFavoritesChanged(!state.recommendationPreferFavorites) },
+            label = { Text("优先收藏衣物") }
+        )
+
+        Button(
+            onClick = onGenerateRecommendation,
+            enabled = !state.isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("generate-recommendation")
+        ) {
+            Text("生成搭配")
+        }
+
+        val recommendation = state.currentRecommendation
+        if (recommendation != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = recommendation.explanation,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (recommendation.garments.isNotEmpty()) {
+                        recommendation.garments.forEach { garment ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(0.4f)) {
+                                    GarmentImagePreview(garment = garment)
+                                }
+                                Column(modifier = Modifier.weight(0.6f)) {
+                                    Text(garment.category, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = "${garment.colors.joinToString()} / ${garment.formality}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = onSaveRecommendationFavorite,
+                                enabled = !state.isBusy,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (state.savedRecommendationOutfitId == null) "收藏这套" else "已保存")
+                            }
+                            Button(
+                                onClick = onRecordRecommendationWorn,
+                                enabled = !state.isBusy && state.savedRecommendationOutfitId != null,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("记录穿过")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecommendationChoiceSection(
+    title: String,
+    options: List<Pair<String, Int>>,
+    selectedLabel: String,
+    onSelected: (String, Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { (label, temperature) ->
+                FilterChip(
+                    selected = selectedLabel == label,
+                    onClick = { onSelected(label, temperature) },
+                    label = { Text("$label $temperature℃") }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecommendationChipSection(
+    title: String,
+    options: List<String>,
+    selectedOption: String,
+    onOptionSelected: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { option ->
+                FilterChip(
+                    selected = selectedOption == option,
+                    onClick = { onOptionSelected(option) },
+                    label = { Text(option) }
+                )
+            }
+        }
     }
 }

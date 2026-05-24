@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.map
 import li.imvanessa.ohmycloset.domain.Garment
 import li.imvanessa.ohmycloset.domain.GarmentDraft
 import li.imvanessa.ohmycloset.domain.GarmentValidator
+import li.imvanessa.ohmycloset.domain.RecommendationRequest
+import li.imvanessa.ohmycloset.domain.WeatherSnapshot
 import li.imvanessa.ohmycloset.storage.GarmentImageStorage
 
 interface ClosetRepository {
@@ -12,6 +14,19 @@ interface ClosetRepository {
     suspend fun addGarment(draft: GarmentDraft): Long
     suspend fun setFavorite(id: Long, isFavorite: Boolean)
     suspend fun deleteGarments(ids: Set<Long>)
+    suspend fun saveOutfit(
+        garmentIds: List<Long>,
+        request: RecommendationRequest,
+        isFavorite: Boolean
+    ): Long
+    suspend fun setOutfitFavorite(id: Long, isFavorite: Boolean)
+    suspend fun recordWorn(
+        outfitId: Long,
+        garmentIds: List<Long>,
+        weather: WeatherSnapshot,
+        scene: String?,
+        note: String?
+    )
 }
 
 class RoomClosetRepository(
@@ -37,6 +52,75 @@ class RoomClosetRepository(
         val garments = dao.deleteGarmentRecords(ids.toList())
         garments.forEach { garment -> imageStorage.delete(garment.imagePath) }
     }
+
+    override suspend fun saveOutfit(
+        garmentIds: List<Long>,
+        request: RecommendationRequest,
+        isFavorite: Boolean
+    ): Long {
+        val now = clock()
+        return dao.insertOutfit(
+            OutfitEntity(
+                garmentIds = encodeIds(garmentIds),
+                recommendationSnapshot = RecommendationSnapshotCodec.encode(request),
+                isFavorite = isFavorite,
+                createdAt = now,
+                lastWornAt = null,
+                wearCount = 0
+            )
+        )
+    }
+
+    override suspend fun setOutfitFavorite(id: Long, isFavorite: Boolean) {
+        dao.updateOutfitFavorite(id, isFavorite)
+    }
+
+    override suspend fun recordWorn(
+        outfitId: Long,
+        garmentIds: List<Long>,
+        weather: WeatherSnapshot,
+        scene: String?,
+        note: String?
+    ) {
+        val now = clock()
+        dao.insertWearLog(
+            WearLogEntity(
+                outfitId = outfitId,
+                garmentIds = encodeIds(garmentIds),
+                wornAt = now,
+                weatherSnapshot = RecommendationSnapshotCodec.encodeWeather(weather),
+                scene = scene,
+                note = note
+            )
+        )
+        dao.markOutfitWorn(outfitId, now)
+    }
+
+    private fun encodeIds(ids: List<Long>): String =
+        ids.joinToString("|")
+}
+
+object RecommendationSnapshotCodec {
+    fun encode(request: RecommendationRequest): String =
+        listOf(
+            request.weather.text,
+            request.weather.temperatureCelsius.toString(),
+            request.scene,
+            request.style,
+            request.formality,
+            request.preferFavorites.toString(),
+            request.note.orEmpty()
+        ).joinToString("|") { it.replace("|", " ") }
+
+    fun encodeWeather(weather: WeatherSnapshot): String =
+        listOf(
+            weather.text,
+            weather.temperatureCelsius.toString(),
+            weather.feelsLikeCelsius?.toString().orEmpty(),
+            weather.humidity?.toString().orEmpty(),
+            weather.windScale.orEmpty(),
+            weather.source.name
+        ).joinToString("|") { it.replace("|", " ") }
 }
 
 private fun GarmentDraft.toEntity(now: Long): GarmentEntity =

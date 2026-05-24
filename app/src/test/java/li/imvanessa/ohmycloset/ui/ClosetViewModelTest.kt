@@ -15,6 +15,10 @@ import kotlinx.coroutines.test.setMain
 import li.imvanessa.ohmycloset.data.ClosetRepository
 import li.imvanessa.ohmycloset.domain.Garment
 import li.imvanessa.ohmycloset.domain.GarmentDraft
+import li.imvanessa.ohmycloset.domain.RecommendationRequest
+import li.imvanessa.ohmycloset.domain.WeatherSnapshot
+import li.imvanessa.ohmycloset.domain.WeatherSource
+import li.imvanessa.ohmycloset.weather.WeatherClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -234,6 +238,81 @@ class ClosetViewModelTest {
         assertEquals("正式", addedDraft.formality)
     }
 
+    @Test
+    fun generateRecommendationChoosesMatchingGarmentsAndSavesFavoriteOutfit() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(
+            garments = listOf(
+                garment(id = 1L, category = "上衣"),
+                garment(id = 2L, category = "下装"),
+                garment(id = 3L, category = "鞋履")
+            )
+        )
+        val viewModel = ClosetViewModel(repository)
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.updateRecommendationWeather(text = "晴", temperatureCelsius = 23)
+        viewModel.updateRecommendationScene("通勤")
+        viewModel.generateRecommendation()
+        advanceUntilIdle()
+
+        assertEquals(listOf(1L, 2L, 3L), viewModel.uiState.value.currentRecommendation!!.garments.map { it.id })
+
+        viewModel.saveCurrentRecommendation(isFavorite = true)
+        advanceUntilIdle()
+
+        assertEquals(listOf(listOf(1L, 2L, 3L)), repository.savedOutfitIds)
+        assertEquals(listOf(true), repository.savedOutfitFavoriteFlags)
+    }
+
+    @Test
+    fun recordCurrentRecommendationWornUsesSavedOutfitIdAndCurrentWeather() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(
+            garments = listOf(
+                garment(id = 1L, category = "上衣"),
+                garment(id = 2L, category = "下装"),
+                garment(id = 3L, category = "鞋履")
+            )
+        )
+        val viewModel = ClosetViewModel(repository)
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.updateRecommendationWeather(text = "小雨", temperatureCelsius = 17)
+        viewModel.generateRecommendation()
+        viewModel.saveCurrentRecommendation(isFavorite = false)
+        advanceUntilIdle()
+
+        viewModel.recordCurrentRecommendationWorn(note = "今天穿过")
+        advanceUntilIdle()
+
+        assertEquals(listOf(100L), repository.wornOutfitIds)
+        assertEquals(listOf(listOf(1L, 2L, 3L)), repository.wornGarmentIds)
+        assertEquals("小雨", repository.wornWeather.single().text)
+    }
+
+    @Test
+    fun fetchQWeatherUpdatesRecommendationWeather() = runTest(dispatcher) {
+        val repository = FakeClosetRepository(garments = emptyList())
+        val weatherClient = FakeWeatherClient(
+            WeatherSnapshot(
+                text = "多云",
+                temperatureCelsius = 19,
+                source = WeatherSource.QWeather
+            )
+        )
+        val viewModel = ClosetViewModel(repository, weatherClient = weatherClient)
+        collectUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.fetchQWeather(apiKey = "test-key", longitude = 116.41, latitude = 39.90)
+        advanceUntilIdle()
+
+        assertEquals("多云", viewModel.uiState.value.recommendationWeather.text)
+        assertEquals(116.41, weatherClient.requestedLongitude!!, 0.001)
+        assertEquals(39.90, weatherClient.requestedLatitude!!, 0.001)
+    }
+
     private fun TestScope.collectUiState(viewModel: ClosetViewModel) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
@@ -249,6 +328,11 @@ class ClosetViewModelTest {
         private val garmentFlow = MutableStateFlow(garments)
         val addedDrafts = mutableListOf<GarmentDraft>()
         val deletedIds = mutableListOf<Set<Long>>()
+        val savedOutfitIds = mutableListOf<List<Long>>()
+        val savedOutfitFavoriteFlags = mutableListOf<Boolean>()
+        val wornOutfitIds = mutableListOf<Long>()
+        val wornGarmentIds = mutableListOf<List<Long>>()
+        val wornWeather = mutableListOf<WeatherSnapshot>()
 
         override fun observeGarments(): Flow<List<Garment>> = garmentFlow
 
@@ -269,6 +353,47 @@ class ClosetViewModelTest {
             deleteFailure?.let { throw it }
             deletedIds += ids
             garmentFlow.value = garmentFlow.value.filterNot { it.id in ids }
+        }
+
+        override suspend fun saveOutfit(
+            garmentIds: List<Long>,
+            request: RecommendationRequest,
+            isFavorite: Boolean
+        ): Long {
+            savedOutfitIds += garmentIds
+            savedOutfitFavoriteFlags += isFavorite
+            return 100L
+        }
+
+        override suspend fun setOutfitFavorite(id: Long, isFavorite: Boolean) = Unit
+
+        override suspend fun recordWorn(
+            outfitId: Long,
+            garmentIds: List<Long>,
+            weather: WeatherSnapshot,
+            scene: String?,
+            note: String?
+        ) {
+            wornOutfitIds += outfitId
+            wornGarmentIds += garmentIds
+            wornWeather += weather
+        }
+    }
+
+    private class FakeWeatherClient(
+        private val snapshot: WeatherSnapshot
+    ) : WeatherClient {
+        var requestedLongitude: Double? = null
+        var requestedLatitude: Double? = null
+
+        override suspend fun fetchNow(
+            longitude: Double,
+            latitude: Double,
+            apiKey: String
+        ): WeatherSnapshot {
+            requestedLongitude = longitude
+            requestedLatitude = latitude
+            return snapshot
         }
     }
 

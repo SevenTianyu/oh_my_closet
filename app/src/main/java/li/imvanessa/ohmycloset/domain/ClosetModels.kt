@@ -36,6 +36,46 @@ data class ValidationError(
     val message: String
 )
 
+enum class WeatherSource {
+    QWeather,
+    Manual
+}
+
+data class WeatherSnapshot(
+    val text: String,
+    val temperatureCelsius: Int,
+    val feelsLikeCelsius: Int? = null,
+    val humidity: Int? = null,
+    val windScale: String? = null,
+    val source: WeatherSource
+) {
+    companion object {
+        fun manual(text: String, temperatureCelsius: Int): WeatherSnapshot =
+            WeatherSnapshot(
+                text = text,
+                temperatureCelsius = temperatureCelsius,
+                source = WeatherSource.Manual
+            )
+    }
+}
+
+data class RecommendationRequest(
+    val weather: WeatherSnapshot,
+    val scene: String,
+    val style: String,
+    val formality: String,
+    val preferFavorites: Boolean,
+    val note: String?
+)
+
+data class OutfitRecommendation(
+    val garments: List<Garment>,
+    val request: RecommendationRequest,
+    val score: Int,
+    val explanation: String,
+    val missingCategories: List<String> = emptyList()
+)
+
 object SystemTags {
     val categories = listOf("上衣", "下装", "外套", "连衣裙", "鞋履", "包袋", "配饰")
     val colors = listOf("黑色", "白色", "灰色", "蓝色", "藏蓝", "棕色", "米色", "绿色", "红色")
